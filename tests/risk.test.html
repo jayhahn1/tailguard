@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TailGuard tests</title>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --panel: #121821;
+      --text: #e6edf3;
+      --muted: #8b98a5;
+      --pass: #2ecc71;
+      --fail: #ff5c5c;
+      --border: #1f2a36;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    h1 { margin: 0 0 8px; font-size: 1.6rem; }
+    #summary {
+      font-size: 1.1rem;
+      margin-bottom: 20px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      display: inline-block;
+    }
+    #summary.ok { border-color: var(--pass); }
+    #summary.bad { border-color: var(--fail); }
+    .group { margin: 18px 0 6px; color: var(--muted); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    ul { list-style: none; padding: 0; margin: 0; }
+    li {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--muted);
+      border-radius: 6px;
+      padding: 8px 12px;
+      margin-bottom: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9rem;
+    }
+    li.pass { border-left-color: var(--pass); }
+    li.fail { border-left-color: var(--fail); }
+    .badge { font-weight: 700; margin-right: 8px; }
+    li.pass .badge { color: var(--pass); }
+    li.fail .badge { color: var(--fail); }
+    .err { color: var(--fail); margin-top: 4px; white-space: pre-wrap; }
+    .note { color: var(--muted); font-size: 0.85rem; margin-top: 24px; }
+  </style>
+</head>
+<body>
+  <h1>TailGuard tests</h1>
+  <div id="summary">Running…</div>
+  <div id="results"></div>
+  <p class="note">Serve the project root over HTTP (e.g. <code>python3 -m http.server</code>) and open <code>/tests/risk.test.html</code>. ES modules do not load from <code>file://</code>.</p>
+
+  <script type="module">
+    const resultsEl = document.getElementById('results');
+    const summaryEl = document.getElementById('summary');
+
+    let passed = 0;
+    let failed = 0;
+    let currentList = null;
+
+    function group(name) {
+      const h = document.createElement('div');
+      h.className = 'group';
+      h.textContent = name;
+      resultsEl.appendChild(h);
+      currentList = document.createElement('ul');
+      resultsEl.appendChild(currentList);
+    }
+
+    function report(name, ok, message) {
+      const li = document.createElement('li');
+      li.className = ok ? 'pass' : 'fail';
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.textContent = ok ? 'PASS' : 'FAIL';
+      li.appendChild(badge);
+      li.appendChild(document.createTextNode(name));
+      if (!ok && message) {
+        const err = document.createElement('div');
+        err.className = 'err';
+        err.textContent = message;
+        li.appendChild(err);
+      }
+      (currentList || resultsEl).appendChild(li);
+      if (ok) passed++; else failed++;
+    }
+
+    async function test(name, fn) {
+      try {
+        await fn();
+        report(name, true);
+      } catch (e) {
+        report(name, false, e && e.message ? e.message : String(e));
+      }
+    }
+
+    function assert(cond, msg) {
+      if (!cond) throw new Error(msg || 'Assertion failed');
+    }
+
+    function assertEqual(actual, expected, msg) {
+      if (actual !== expected) {
+        throw new Error(`${msg ? msg + ': ' : ''}expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+      }
+    }
+
+    function assertClose(actual, expected, tol, msg) {
+      if (typeof actual !== 'number' || Number.isNaN(actual) || Math.abs(actual - expected) > tol) {
+        throw new Error(`${msg ? msg + ': ' : ''}expected ${expected} ± ${tol}, got ${actual}`);
+      }
+    }
+
+    function assertMatch(actual, regex, msg) {
+      if (typeof actual !== 'string' || !regex.test(actual)) {
+        throw new Error(`${msg ? msg + ': ' : ''}expected to match ${regex}, got ${JSON.stringify(actual)}`);
+      }
+    }
+
+    function pickNumber(obj, keys) {
+      for (const k of keys) {
+        if (obj && typeof obj[k] === 'number') return obj[k];
+      }
+      return undefined;
+    }
+
+    async function run() {
+      let risk, format;
+      try {
+        risk = await import('../js/risk.js');
+        format = await import('../js/format.js');
+      } catch (e) {
+        group('Module loading');
+        report('import ../js/risk.js and ../js/format.js', false, e && e.message ? e.message : String(e));
+        finish();
+        return;
+      }
+
+      const { hhi, marketCapTier, stressPnl, volatility, DEFAULT_SHOCKS } = risk;
+      const { formatUSD, formatPct, truncateAddr } = format;
+
+      group('hhi');
+      await test('hhi([1]) === 1', () => {
+        assertClose(hhi([1]), 1, 1e-9);
+      });
+      await test('hhi([0.5, 0.5]) === 0.5', () => {
+        assertClose(hhi([0.5, 0.5]), 0.5, 1e-9);
+      });
+      await test('hhi([0.25, 0.25, 0.25, 0.25]) === 0.25', () => {
+        assertClose(hhi([0.25, 0.25, 0.25, 0.25]), 0.25, 1e-9);
+      });
+
+      group('marketCapTier');
+      await test("marketCapTier(2e9) === 'Large'", () => {
+        assertEqual(marketCapTier(2e9), 'Large');
+      });
+      await test("marketCapTier(5e8) === 'Mid'", () => {
+        assertEqual(marketCapTier(5e8), 'Mid');
+      });
+      await test("marketCapTier(5e7) === 'Small'", () => {
+        assertEqual(marketCapTier(5e7), 'Small');
+      });
+      await test("marketCapTier(5e6) === 'Long-tail'", () => {
+        assertEqual(marketCapTier(5e6), 'Long-tail');
+      });
+      await test("marketCapTier(null) === 'Unknown'", () => {
+        assertEqual(marketCapTier(null), 'Unknown');
+      });
+
+      group('stressPnl');
+      await test('DEFAULT_SHOCKS has expected tier shocks', () => {
+        assert(DEFAULT_SHOCKS, 'DEFAULT_SHOCKS is not exported');
+        assertClose(DEFAULT_SHOCKS.Large, -0.1, 1e-9, 'Large');
+        assertClose(DEFAULT_SHOCKS.Mid, -0.2, 1e-9, 'Mid');
+        assertClose(DEFAULT_SHOCKS.Small, -0.4, 1e-9, 'Small');
+        assertClose(DEFAULT_SHOCKS['Long-tail'], -0.6, 1e-9, 'Long-tail');
+      });
+      await test('stressPnl Large+Long-tail with default shocks → before 200, after 130', () => {
+        const holdings = [
+          { valueUsd: 100, tier: 'Large' },
+          { valueUsd: 100, tier: 'Long-tail' },
+        ];
+        const res = stressPnl(holdings, DEFAULT_SHOCKS);
+        assert(res && typeof res === 'object', `expected object result, got ${JSON.stringify(res)}`);
+        const before = pickNumber(res, ['before', 'totalBefore', 'valueBefore']);
+        const after = pickNumber(res, ['after', 'totalAfter', 'valueAfter']);
+        assertClose(before, 200, 1e-6, 'before');
+        assertClose(after, 130, 1e-6, 'after');
+      });
+
+      group('volatility');
+      await test('volatility([100, 110, 99, 108]) ≈ 0.113 (±0.002)', () => {
+        assertClose(volatility([100, 110, 99, 108]), 0.113, 0.002);
+      });
+
+      group('format');
+      await test("formatUSD(1234.5) → '$1,234.50'", () => {
+        assertMatch(formatUSD(1234.5), /^\$1,234\.50?$/);
+      });
+      await test("formatPct(0.1234) → '12.34%'", () => {
+        assertMatch(formatPct(0.1234), /^12\.34\s?%$/);
+      });
+      await test("truncateAddr('DBR2ZUvj…scrctQK') → 'DBR2…ctQK'", () => {
+        const out = truncateAddr('DBR2ZUvjZTcgy6R9US64t96pBEZMyr9DPW6G2scrctQK');
+        assertMatch(out, /^DBR2(…|\.\.\.)ctQK$/);
+      });
+
+      finish();
+    }
+
+    function finish() {
+      summaryEl.textContent = `${passed} passed, ${failed} failed`;
+      summaryEl.className = failed === 0 ? 'ok' : 'bad';
+      document.title = `TailGuard tests — ${passed} passed, ${failed} failed`;
+    }
+
+    run();
+  </script>
+</body>
+</html>

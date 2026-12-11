@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="TailGuard — value Solana wallet holdings with CoinGecko prices and surface long-tail liquidity, drawdown and stress risk.">
+  <title>TailGuard — Solana Long-Tail Risk Lens</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/@solana/web3.js@1.98.4/lib/index.iife.min.js"></script>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <h1>TailGuard</h1>
+      <p class="subtitle">Solana long-tail risk lens — priced by CoinGecko</p>
+    </div>
+    <div class="header-meta">
+      <span id="cg-status" class="badge unknown">CoinGecko: checking…</span>
+      <span id="last-updated" class="muted">Not updated yet</span>
+    </div>
+  </header>
+
+  <main>
+    <section id="wallet" class="card">
+      <div class="row">
+        <input id="address-input" type="text" placeholder="Solana wallet address…" autocomplete="off" spellcheck="false">
+        <button id="btn-analyze" class="primary">Analyze</button>
+      </div>
+      <div class="row">
+        <button id="btn-connect">Connect Phantom</button>
+        <button id="btn-disconnect" hidden>Disconnect</button>
+        <button id="btn-verify" hidden>Verify ownership</button>
+        <select id="demo-select" aria-label="Demo wallets">
+          <option value="">Select demo wallet…</option>
+        </select>
+        <button id="btn-demo">Try demo wallet</button>
+      </div>
+      <details class="settings">
+        <summary>Settings</summary>
+        <div class="row">
+          <label for="settings-rpc" class="muted">RPC URL</label>
+          <input id="settings-rpc" type="url" placeholder="https://api.mainnet-beta.solana.com">
+          <button id="btn-refresh-mapping">Refresh mapping</button>
+        </div>
+      </details>
+    </section>
+
+    <div id="status" class="status" aria-live="polite"></div>
+    <div id="error" class="error" role="alert"></div>
+
+    <section id="summary" class="cards"></section>
+
+    <section class="card">
+      <h2>Holdings</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Symbol</th>
+              <th class="num">Amount</th>
+              <th class="num">Price</th>
+              <th class="num">Value</th>
+              <th class="num">Weight</th>
+              <th class="num">24h</th>
+              <th>Tier</th>
+              <th class="num">Days to Exit</th>
+              <th class="num">Drawdown</th>
+              <th>Risk</th>
+            </tr>
+          </thead>
+          <tbody id="holdings-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="unpriced-section" class="card" hidden>
+      <h2>Unpriced tokens</h2>
+      <div id="unpriced-body"></div>
+    </section>
+
+    <section class="card">
+      <h2>Risk summary</h2>
+      <div id="risk-summary"></div>
+    </section>
+
+    <section class="card">
+      <h2>Stress test</h2>
+      <div id="stress-sliders" class="sliders">
+        <label>Large <input type="range" min="-90" max="0" value="-10" step="1" data-shock="Large"></label>
+        <label>Mid <input type="range" min="-90" max="0" value="-20" step="1" data-shock="Mid"></label>
+        <label>Small <input type="range" min="-90" max="0" value="-40" step="1" data-shock="Small"></label>
+        <label>Long-tail <input type="range" min="-90" max="0" value="-60" step="1" data-shock="Long-tail"></label>
+      </div>
+      <div id="stress-result"></div>
+    </section>
+
+    <section class="card">
+      <h2>Trending</h2>
+      <div id="global-banner" class="banner"></div>
+      <div id="trending" class="cards"></div>
+    </section>
+
+    <section class="card">
+      <h2>Decision log</h2>
+      <div id="decision-log"></div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Data: CoinGecko API (attribution) · Solana RPC. Prices are indicative, not financial advice. Built for the Long Tail hackathon (Superteam + CoinGecko).</p>
+    <p><a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Powered by CoinGecko API</a></p>
+  </footer>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
