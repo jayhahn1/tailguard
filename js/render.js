@@ -232,7 +232,7 @@ function renderStress(s) {
   const holdings = (s.holdings ?? []).filter((h) => isNum(h.valueUsd));
   if (!holdings.length) { el.innerHTML = '<p class="empty">No holdings to evaluate.</p>'; return; }
 
-  const shocks = s.stress && Object.keys(s.stress).length ? s.stress : DEFAULT_SHOCKS;
+  const shocks = s.stress && s.stress.shocks && Object.keys(s.stress.shocks).length ? s.stress.shocks : DEFAULT_SHOCKS;
   let r;
   try { r = stressPnl(holdings, shocks); } catch (e) {
     console.warn('[render] stressPnl failed', e);
