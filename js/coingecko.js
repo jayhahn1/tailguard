@@ -7,13 +7,13 @@ const HEADERS = { accept: 'application/json' };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/* ---------- 요청 큐: CG_MIN_INTERVAL_MS 간격으로 순차 실행 ---------- */
+/* ---------- Request queue: run sequentially at CG_MIN_INTERVAL_MS intervals ---------- */
 let chain = Promise.resolve();
 let lastAt = 0;
 
 function enqueue(task) {
   const run = chain.then(task);
-  chain = run.catch(() => {}); // 실패해도 큐는 계속
+  chain = run.catch(() => {}); // Keep the queue going even if a task fails
   return run;
 }
 
@@ -36,7 +36,7 @@ function retryAfterMs(res) {
   return Number.isFinite(date) ? Math.max(0, date - Date.now()) : null;
 }
 
-// 429 백오프는 큐 안에서 대기 → 다른 요청도 함께 늦춰져 레이트 리밋 존중
+// 429 backoff waits inside the queue → other requests are delayed too, respecting the rate limit
 function request(path) {
   const url = CG_BASE + path;
   return enqueue(async () => {
@@ -53,7 +53,7 @@ function request(path) {
   });
 }
 
-/* ---------- localStorage 캐시 ---------- */
+/* ---------- localStorage cache ---------- */
 function readCache(key) {
   try {
     const raw = localStorage.getItem(CACHE_PREFIX + key);
@@ -67,11 +67,11 @@ function writeCache(key, data) {
   try {
     localStorage.setItem(CACHE_PREFIX + key, JSON.stringify({ ts: Date.now(), data }));
   } catch {
-    /* quota 초과 등은 무시 */
+    /* ignore quota exceeded errors etc. */
   }
 }
 
-// 호출자가 실패 시 stale 데이터를 보여줄 수 있도록 노출
+// Exposed so callers can show stale data on failure
 export function peekCache(key) {
   return readCache(key);
 }
@@ -94,10 +94,10 @@ async function cached(key, ttl, loader, force = false) {
   return p;
 }
 
-/* ---------- 유틸 ---------- */
+/* ---------- Utils ---------- */
 const enc = (arr) => arr.map(encodeURIComponent).join(',');
 
-// 개수 상한 + URL 길이(2000자) 상한을 모두 지키도록 분할
+// Split so that both the item-count limit and the URL length (2000 chars) limit are respected
 function chunkForUrl(items, maxCount, buildPath) {
   const chunks = [];
   let cur = [];
@@ -116,7 +116,7 @@ function chunkForUrl(items, maxCount, buildPath) {
 
 const uniq = (arr) => [...new Set(arr.filter(Boolean))];
 
-/* ---------- 공개 API ---------- */
+/* ---------- Public API ---------- */
 export async function ping() {
   try {
     const r = await request('/ping');
@@ -126,7 +126,7 @@ export async function ping() {
   }
 }
 
-// 크기가 커서 캐시 안 함 (mapping.js가 IndexedDB로 처리)
+// Not cached because of its size (mapping.js handles it with IndexedDB)
 export async function getCoinsList() {
   const data = await request('/coins/list?include_platform=true');
   if (!Array.isArray(data)) throw new Error('CoinGecko /coins/list: unexpected response');
@@ -180,7 +180,7 @@ const tokenPricePath = (mints) =>
 export async function getTokenPrices(mints) {
   const list = uniq(mints || []);
   if (!list.length) return {};
-  // 응답 키 대소문자가 바뀌어도 원래 mint로 복원
+  // Restore the original mint even if the response key casing changes
   const byLower = new Map(list.map((m) => [m.toLowerCase(), m]));
   const result = {};
 

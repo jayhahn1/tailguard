@@ -3,8 +3,8 @@ import {
 } from './format.js';
 import { stressPnl, THRESHOLDS, DEFAULT_SHOCKS } from './risk.js';
 
-const BADGE_TEXT = { green: '안전', amber: '주의', red: '위험', unknown: '알 수 없음' };
-const BADGE_LABEL = { concentration: '집중도', liquidity: '유동성', drawdown: '낙폭' };
+const BADGE_TEXT = { green: 'Safe', amber: 'Caution', red: 'Risky', unknown: 'Unknown' };
+const BADGE_LABEL = { concentration: 'Concentration', liquidity: 'Liquidity', drawdown: 'Drawdown' };
 const ERROR_HIDE_MS = 8000;
 
 let errorTimer = null;
@@ -28,7 +28,7 @@ const safe = (fn, v, fallback = '—') => {
   try { return escapeHtml(fn(v)); } catch { return fallback; }
 };
 
-// 크기(magnitude) 값용: 양수에 '+' 없음 (비중, 낙폭)
+// For magnitude values: no '+' on positive numbers (weight, drawdown)
 const formatPctUnsigned = (v) => formatPct(v, { signed: false });
 
 function badge(level, title = '') {
@@ -81,10 +81,10 @@ export function showError(msg) {
 export function renderAll(state = {}) {
   const s = state || {};
 
-  if (s.loading) showStatus('분석 중…');
+  if (s.loading) showStatus('Analyzing…');
   else showStatus('');
 
-  // 같은 에러로 반복 렌더 시 타이머가 계속 리셋되지 않도록
+  // Prevent the timer from being reset repeatedly when re-rendering with the same error
   if (s.error && s.error !== lastErrorShown) showError(String(s.error));
   if (!s.error) lastErrorShown = null;
 
@@ -93,7 +93,7 @@ export function renderAll(state = {}) {
     renderStress, renderTrending, renderGlobal, renderDecisionLog, renderLastUpdated,
   ];
   for (const fn of sections) {
-    try { fn(s); } catch (e) { console.warn(`[render] ${fn.name} 실패`, e); }
+    try { fn(s); } catch (e) { console.warn(`[render] ${fn.name} failed`, e); }
   }
 }
 
@@ -103,10 +103,10 @@ function renderCgStatus(s) {
   if (!el) return;
   const hasData = (s.priced?.length ?? 0) > 0 || (s.trending?.length ?? 0) > 0 || !!s.global?.data;
   let level, text;
-  if (s.loading) { level = 'unknown'; text = 'CoinGecko: 확인 중…'; }
-  else if (hasData) { level = 'green'; text = 'CoinGecko: 연결됨'; }
-  else if (s.error) { level = 'red'; text = 'CoinGecko: 연결 실패'; }
-  else { level = 'unknown'; text = 'CoinGecko: 대기'; }
+  if (s.loading) { level = 'unknown'; text = 'CoinGecko: checking…'; }
+  else if (hasData) { level = 'green'; text = 'CoinGecko: connected'; }
+  else if (s.error) { level = 'red'; text = 'CoinGecko: connection failed'; }
+  else { level = 'unknown'; text = 'CoinGecko: waiting'; }
   el.className = `badge ${level}`;
   el.textContent = text;
 }
@@ -119,15 +119,15 @@ function renderSummary(s) {
 
   el.innerHTML = `
     <div class="summary-grid">
-      <div class="stat"><span class="label">총 가치</span><span class="value">${safe(formatUSD, s.totalUsd)}</span></div>
-      <div class="stat"><span class="label">SOL 잔고</span><span class="value">${safe(formatNum, s.solBalance)} SOL</span></div>
-      <div class="stat"><span class="label">보유 토큰 수</span><span class="value">${holdings.length}</span></div>
+      <div class="stat"><span class="label">Total value</span><span class="value">${safe(formatUSD, s.totalUsd)}</span></div>
+      <div class="stat"><span class="label">SOL balance</span><span class="value">${safe(formatNum, s.solBalance)} SOL</span></div>
+      <div class="stat"><span class="label">Holdings</span><span class="value">${holdings.length}</span></div>
       <div class="stat"><span class="label">Unpriced</span><span class="value">${unpricedCount}</span></div>
-      <div class="stat"><span class="label">HHI</span><span class="value">${fmtHhi(s.hhi)} ${badge(hhiLevel(s.hhi), '집중도 (HHI)')}</span></div>
+      <div class="stat"><span class="label">HHI</span><span class="value">${fmtHhi(s.hhi)} ${badge(hhiLevel(s.hhi), 'Concentration (HHI)')}</span></div>
     </div>
-    <div class="summary-addr"><span class="label">주소</span> <code class="addr"></code></div>
+    <div class="summary-addr"><span class="label">Address</span> <code class="addr"></code></div>
   `;
-  // 사용자 입력(address)은 textContent로
+  // User input (address) is set via textContent
   const addrEl = el.querySelector('.addr');
   if (addrEl) {
     addrEl.textContent = s.address ? truncateAddr(s.address) : '—';
@@ -141,7 +141,7 @@ function renderHoldings(s) {
   const holdings = s.holdings ?? [];
 
   if (!holdings.length) {
-    tbody.innerHTML = `<tr><td colspan="10" class="empty">${s.loading ? '불러오는 중…' : '보유 토큰이 없습니다.'}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" class="empty">${s.loading ? 'Loading…' : 'No holdings.'}</td></tr>`;
     return;
   }
 
@@ -182,15 +182,15 @@ function renderUnpriced(s) {
       <td class="sym">${escapeHtml(t.symbol || '?')}</td>
       <td><code title="${escapeHtml(t.mint)}">${escapeHtml(truncateAddr(t.mint ?? ''))}</code></td>
       <td class="num">${safe(formatNum, t.amount)}</td>
-      <td class="note">가격을 찾을 수 없어 가치 평가에서 제외됨</td>
+      <td class="note">No price found — excluded from valuation</td>
     </tr>`).join('');
 
-  // tbody면 행, 아니면 리스트로
+  // Rows if tbody, otherwise a list
   if (body.tagName === 'TBODY') body.innerHTML = rows;
   else {
     body.innerHTML = `<ul>${list.map((t) => `<li><strong>${escapeHtml(t.symbol || '?')}</strong>
       <code title="${escapeHtml(t.mint)}">${escapeHtml(truncateAddr(t.mint ?? ''))}</code>
-      · ${safe(formatNum, t.amount)} — 가격을 찾을 수 없어 가치 평가에서 제외됨</li>`).join('')}</ul>`;
+      · ${safe(formatNum, t.amount)} — No price found — excluded from valuation</li>`).join('')}</ul>`;
   }
 }
 
@@ -207,22 +207,22 @@ function renderRiskSummary(s) {
   let riskLine;
   if (riskiest) {
     const reasons = [];
-    if (isNum(riskiest.daysToExit)) reasons.push(`청산에 ${formatDays(riskiest.daysToExit)} 소요`);
-    if (isNum(riskiest.volume24h)) reasons.push(`24h 거래량 ${formatCompact(riskiest.volume24h)}`);
-    if (isNum(riskiest.weight)) reasons.push(`비중 ${formatPct(riskiest.weight, { signed: false })}`);
-    const reason = reasons.length ? `유동성 부족: ${reasons.join(', ')}` : '유동성 부족';
-    riskLine = `<strong>${escapeHtml(riskiest.symbol)}</strong> (${safe(formatUSD, riskiest.valueUsd)}) ${badge('red', '유동성')}
+    if (isNum(riskiest.daysToExit)) reasons.push(`Takes ${formatDays(riskiest.daysToExit)} to exit`);
+    if (isNum(riskiest.volume24h)) reasons.push(`24h volume ${formatCompact(riskiest.volume24h)}`);
+    if (isNum(riskiest.weight)) reasons.push(`Weight ${formatPct(riskiest.weight, { signed: false })}`);
+    const reason = reasons.length ? `Insufficient liquidity: ${reasons.join(', ')}` : 'Insufficient liquidity';
+    riskLine = `<strong>${escapeHtml(riskiest.symbol)}</strong> (${safe(formatUSD, riskiest.valueUsd)}) ${badge('red', 'Liquidity')}
       <div class="reason">${escapeHtml(reason)}</div>`;
   } else {
-    riskLine = priced.length ? '유동성 위험(red) 토큰 없음' : '—';
+    riskLine = priced.length ? 'No liquidity-risk (red) tokens' : '—';
   }
 
   el.innerHTML = `
     <ul class="risk-list">
-      <li><span class="label">HHI</span> ${fmtHhi(s.hhi)} ${badge(hhiLevel(s.hhi), '집중도 (HHI)')}</li>
-      <li><span class="label">최대 비중</span> ${top ? `${escapeHtml(top.symbol)} ${safe(formatPctUnsigned, top.weight)} ${badge(top.badges?.concentration, '집중도')}` : '—'}</li>
-      <li><span class="label">Unpriced</span> ${s.unpriced?.length ?? 0}개</li>
-      <li><span class="label">가장 위험한 토큰</span> ${riskLine}</li>
+      <li><span class="label">HHI</span> ${fmtHhi(s.hhi)} ${badge(hhiLevel(s.hhi), 'Concentration (HHI)')}</li>
+      <li><span class="label">Largest holding</span> ${top ? `${escapeHtml(top.symbol)} ${safe(formatPctUnsigned, top.weight)} ${badge(top.badges?.concentration, 'Concentration')}` : '—'}</li>
+      <li><span class="label">Unpriced</span> ${s.unpriced?.length ?? 0}</li>
+      <li><span class="label">Riskiest token</span> ${riskLine}</li>
     </ul>`;
 }
 
@@ -230,13 +230,13 @@ function renderStress(s) {
   const el = $('stress-result');
   if (!el) return;
   const holdings = (s.holdings ?? []).filter((h) => isNum(h.valueUsd));
-  if (!holdings.length) { el.innerHTML = '<p class="empty">평가 가능한 보유 토큰이 없습니다.</p>'; return; }
+  if (!holdings.length) { el.innerHTML = '<p class="empty">No holdings to evaluate.</p>'; return; }
 
   const shocks = s.stress && Object.keys(s.stress).length ? s.stress : DEFAULT_SHOCKS;
   let r;
   try { r = stressPnl(holdings, shocks); } catch (e) {
-    console.warn('[render] stressPnl 실패', e);
-    el.innerHTML = '<p class="empty">스트레스 테스트 계산 실패</p>';
+    console.warn('[render] stressPnl failed', e);
+    el.innerHTML = '<p class="empty">Stress test calculation failed</p>';
     return;
   }
   r = r ?? {};
@@ -248,9 +248,9 @@ function renderStress(s) {
 
   el.innerHTML = `
     <div class="stress-grid">
-      <div class="stat"><span class="label">충격 전</span><span class="value">${safe(formatUSD, before)}</span></div>
-      <div class="stat"><span class="label">충격 후</span><span class="value">${safe(formatUSD, after)}</span></div>
-      <div class="stat ${level}"><span class="label">손익</span>
+      <div class="stat"><span class="label">Before shock</span><span class="value">${safe(formatUSD, before)}</span></div>
+      <div class="stat"><span class="label">After shock</span><span class="value">${safe(formatUSD, after)}</span></div>
+      <div class="stat ${level}"><span class="label">P&L</span>
         <span class="value">${safe(formatUSD, pnl)} (${safe(formatPct, pnlPct)})</span></div>
     </div>`;
 }
@@ -259,7 +259,7 @@ function renderTrending(s) {
   const el = $('trending');
   if (!el) return;
   const list = s.trending ?? [];
-  if (!list.length) { el.innerHTML = '<li class="empty">트렌딩 데이터 없음</li>'; return; }
+  if (!list.length) { el.innerHTML = '<li class="empty">No trending data</li>'; return; }
 
   const held = new Set((s.holdings ?? []).map((h) => String(h.symbol ?? '').toUpperCase()).filter(Boolean));
   const items = list.map((t) => {
@@ -269,7 +269,7 @@ function renderTrending(s) {
     return `<li${hype ? ' class="hype"' : ''}>
       <span class="name">${escapeHtml(c.name ?? '?')}</span>
       <span class="sym">${escapeHtml(sym)}</span>
-      ${hype ? '<span class="badge amber" title="보유 토큰이 트렌딩 중">Hype exposure</span>' : ''}
+      ${hype ? '<span class="badge amber" title="Held token is trending">Hype exposure</span>' : ''}
     </li>`;
   }).join('');
 
@@ -287,16 +287,16 @@ function renderGlobal(s) {
   const chg = d.market_cap_change_percentage_24h_usd;
   el.hidden = false;
   el.innerHTML = `
-    <span>총 시총 <strong>$${safe(formatCompact, mcap)}</strong></span>
+    <span>Total market cap <strong>$${safe(formatCompact, mcap)}</strong></span>
     ${isNum(chg) ? `<span class="${chg >= 0 ? 'up' : 'down'}">(24h ${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%)</span>` : ''}
-    <span>· BTC 도미넌스 <strong>${isNum(btcDom) ? `${btcDom.toFixed(1)}%` : '—'}</strong></span>`;
+    <span>· BTC dominance <strong>${isNum(btcDom) ? `${btcDom.toFixed(1)}%` : '—'}</strong></span>`;
 }
 
 function renderDecisionLog(s) {
   const el = $('decision-log');
   if (!el) return;
   const log = [...(s.decisionLog ?? [])];
-  if (!log.length) { el.innerHTML = '<li class="empty">기록 없음</li>'; return; }
+  if (!log.length) { el.innerHTML = '<li class="empty">No records</li>'; return; }
 
   const tsOf = (e) => e?.ts ?? e?.timestamp ?? e?.time ?? 0;
   log.sort((a, b) => tsOf(b) - tsOf(a));
@@ -316,6 +316,6 @@ function renderLastUpdated(s) {
   const el = $('last-updated');
   if (!el) return;
   if (!s.lastUpdated) { el.textContent = ''; return; }
-  el.textContent = `마지막 업데이트: ${timeAgo(s.lastUpdated)}`;
+  el.textContent = `Last updated: ${timeAgo(s.lastUpdated)}`;
   try { el.title = new Date(s.lastUpdated).toLocaleString(); } catch { /* noop */ }
 }

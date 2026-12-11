@@ -26,7 +26,7 @@ function base58Encode(bytes) {
 
 const toHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 
-// PublicKey | string | bytes → base58 문자열
+// PublicKey | string | bytes → base58 string
 function pubkeyToString(pk) {
   if (!pk) return null;
   if (typeof pk === 'string') return pk;
@@ -38,7 +38,7 @@ function pubkeyToString(pk) {
   return String(pk);
 }
 
-// 문자열 pubkey 정규화/검증 (web3 있으면 사용)
+// Normalize/validate a string pubkey (uses web3 if available)
 function normalizePubkey(pk) {
   const s = pubkeyToString(pk);
   if (!s) throw new Error('Invalid public key');
@@ -49,7 +49,7 @@ function normalizePubkey(pk) {
   return s;
 }
 
-/* ---------- 지갑 ---------- */
+/* ---------- Wallet ---------- */
 export function detectProvider() {
   if (typeof window === 'undefined') return null;
   return window.phantom?.solana || window.solflare || window.backpack || null;
@@ -93,7 +93,7 @@ export async function signMessage(message) {
   }
   const encoded = new TextEncoder().encode(message);
   const res = await provider.signMessage(encoded, 'utf8');
-  // Phantom: {signature, publicKey}, 일부 지갑: Uint8Array
+  // Phantom: {signature, publicKey}, some wallets: Uint8Array
   const sigBytes = res instanceof Uint8Array ? res : res?.signature;
   if (!sigBytes) throw new Error('Wallet returned no signature');
   const bytes = sigBytes instanceof Uint8Array ? sigBytes : new Uint8Array(sigBytes);
@@ -119,7 +119,7 @@ async function rpcOnce(method, params) {
   return json.result;
 }
 
-// 1회 재시도 (500ms 후)
+// One retry (after 500ms)
 export async function rpc(method, params = []) {
   try {
     return await rpcOnce(method, params);

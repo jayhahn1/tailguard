@@ -42,7 +42,7 @@ export const state = {
   decisionLog: loadDecisionLog(),
 };
 
-let analyzeSeq = 0;          // 최신 요청만 반영하기 위한 시퀀스
+let analyzeSeq = 0;          // Sequence number so only the latest request is applied
 let unsubscribeAccount = null;
 
 /* ---------- utils ---------- */
@@ -74,7 +74,7 @@ function loadDecisionLog() {
 function saveDecisionLog() {
   try {
     localStorage.setItem(LS_DECISION_LOG, JSON.stringify(state.decisionLog.slice(0, MAX_LOG)));
-  } catch { /* quota 등 무시 */ }
+  } catch { /* ignore quota errors etc. */ }
 }
 
 function pushDecision(entry) {
@@ -82,14 +82,14 @@ function pushDecision(entry) {
   saveDecisionLog();
 }
 
-// resolveMints 결과가 Map이든 객체든 Map으로 통일
+// Normalize the resolveMints result to a Map, whether it is a Map or a plain object
 function toMap(result) {
   if (result instanceof Map) return result;
   return new Map(Object.entries(result || {}));
 }
 
 function normalizeTokenAccounts(accounts) {
-  // mint별 합산, 0 잔고 제거
+  // Sum per mint, drop zero balances
   const byMint = new Map();
   for (const a of accounts || []) {
     const mint = a.mint;
@@ -100,12 +100,12 @@ function normalizeTokenAccounts(accounts) {
   return byMint;
 }
 
-/* ---------- 분석 ---------- */
+/* ---------- Analysis ---------- */
 
 export async function analyzeAddress(address) {
   const addr = (address || '').trim();
   if (!isValidAddress(addr)) {
-    state.error = '유효하지 않은 Solana 주소입니다 (32~44자 base58).';
+    state.error = 'Invalid Solana address (32-44-char base58).';
     showError(state.error);
     safeRender();
     return;
@@ -115,7 +115,7 @@ export async function analyzeAddress(address) {
   state.loading = true;
   state.error = null;
   state.address = addr;
-  showStatus(`${truncateAddr(addr)} 분석 중…`);
+  showStatus(`Analyzing ${truncateAddr(addr)}…`);
   safeRender();
 
   try {
@@ -198,7 +198,7 @@ export async function analyzeAddress(address) {
     const totalUsd = summaries.reduce((s, h) => s + (Number(h.valueUsd) || 0), 0);
     const concentration = hhi(summaries.map((h) => h.weight || 0));
 
-    // 상위 N개 30일 변동성 (실패 시 null)
+    // 30-day volatility for the top N holdings (null on failure)
     const top = summaries.slice(0, VOL_TOP_N);
     const vols = await Promise.all(top.map(async (h) => {
       if (!h.id) return null;
@@ -238,12 +238,12 @@ export async function analyzeAddress(address) {
 
     try { localStorage.setItem(LS_LAST_ADDRESS, addr); } catch { /* ignore */ }
 
-    showStatus(`분석 완료 · ${formatUSD(totalUsd)} · 최대 비중 ${
+    showStatus(`Analysis complete · ${formatUSD(totalUsd)} · Largest holding ${
       summaries[0] ? formatPct(summaries[0].weight) : '-'}`);
   } catch (e) {
     if (seq !== analyzeSeq) return;
     console.error('[tailguard] analyze failed', e);
-    state.error = `분석 실패: ${e?.message || e}`;
+    state.error = `Analysis failed: ${e?.message || e}`;
     showError(state.error);
   } finally {
     if (seq === analyzeSeq) {
@@ -253,17 +253,17 @@ export async function analyzeAddress(address) {
   }
 }
 
-/* ---------- 지갑 ---------- */
+/* ---------- Wallet ---------- */
 
 export async function connectWallet() {
   if (!isWalletAvailable()) {
-    showError('Solana 지갑(Phantom 등)을 찾을 수 없습니다.');
+    showError('No Solana wallet found (e.g. Phantom).');
     return;
   }
   try {
     const addr = await connect();
     const address = typeof addr === 'string' ? addr : addr?.toString?.();
-    if (!address) throw new Error('지갑 주소를 받지 못했습니다.');
+    if (!address) throw new Error('Wallet address not received.');
     state.connected = true;
 
     if (typeof unsubscribeAccount === 'function') unsubscribeAccount();
@@ -271,7 +271,7 @@ export async function connectWallet() {
       const nextAddr = typeof next === 'string' ? next : next?.toString?.();
       if (!nextAddr) {
         state.connected = false;
-        showStatus('지갑 연결이 해제되었습니다.');
+        showStatus('Wallet disconnected.');
         safeRender();
         return;
       }
@@ -283,7 +283,7 @@ export async function connectWallet() {
     await analyzeAddress(address);
   } catch (e) {
     state.connected = false;
-    showError(`지갑 연결 실패: ${e?.message || e}`);
+    showError(`Wallet connection failed: ${e?.message || e}`);
     safeRender();
   }
 }
@@ -295,26 +295,26 @@ export async function disconnectWallet() {
   if (typeof unsubscribeAccount === 'function') unsubscribeAccount();
   unsubscribeAccount = null;
   state.connected = false;
-  showStatus('지갑 연결 해제됨');
+  showStatus('Wallet disconnected');
   safeRender();
 }
 
 export async function verifyOwnership() {
   if (!state.connected || !state.address) {
-    showError('먼저 지갑을 연결하세요.');
+    showError('Connect your wallet first.');
     return;
   }
   const msg = `TailGuard ownership check\nAddress: ${state.address}\nNonce: ${crypto.randomUUID?.() || Math.random().toString(36).slice(2)}\nTime: ${new Date().toISOString()}`;
   try {
     const sig = await signMessage(msg);
-    if (!sig) throw new Error('서명이 반환되지 않았습니다.');
-    showStatus(`✅ 소유권 확인됨 · ${truncateAddr(state.address)}`);
+    if (!sig) throw new Error('No signature returned.');
+    showStatus(`✅ Ownership verified · ${truncateAddr(state.address)}`);
   } catch (e) {
-    showError(`서명 실패: ${e?.message || e}`);
+    showError(`Signature failed: ${e?.message || e}`);
   }
 }
 
-/* ---------- 스트레스 ---------- */
+/* ---------- Stress ---------- */
 
 function bindStressSliders() {
   const sliders = document.querySelectorAll('input[type="range"][data-shock]');
@@ -331,7 +331,7 @@ function bindStressSliders() {
   });
 }
 
-/* ---------- 데모 / 시장 데이터 ---------- */
+/* ---------- Demo / market data ---------- */
 
 async function loadDemoWallets() {
   const select = $('#demo-select');
@@ -368,9 +368,9 @@ async function loadMarketContext() {
 async function checkCoinGecko() {
   try {
     await ping();
-    showStatus('CoinGecko 연결 정상');
+    showStatus('CoinGecko connected');
   } catch {
-    showStatus('⚠️ CoinGecko 응답 없음 (캐시 사용)');
+    showStatus('⚠️ CoinGecko unavailable (using cache)');
   }
 }
 
@@ -388,7 +388,7 @@ export async function init() {
   bind('#btn-analyze', () => analyzeAddress($('#address-input')?.value));
   bind('#btn-demo', () => {
     const addr = $('#demo-select')?.value;
-    if (!addr) return showError('데모 지갑이 없습니다.');
+    if (!addr) return showError('No demo wallet available.');
     const input = $('#address-input');
     if (input) input.value = addr;
     analyzeAddress(addr);

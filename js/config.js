@@ -1,11 +1,11 @@
-// TailGuard 전역 상수
+// TailGuard global constants
 export const CG_BASE = 'https://api.coingecko.com/api/v3';
 export const SOLANA_RPC_URL = 'https://api.mainnet-beta.solana.com';
 
-// CoinGecko 공개 API 스로틀: 요청 간 최소 간격
+// CoinGecko public API throttle: minimum interval between requests
 export const CG_MIN_INTERVAL_MS = 1200;
 
-// 엔드포인트별 캐시 TTL (ms)
+// Cache TTL per endpoint (ms)
 export const CG_CACHE_TTL_MS = Object.freeze({
   markets: 60_000,
   price: 30_000,
@@ -15,7 +15,7 @@ export const CG_CACHE_TTL_MS = Object.freeze({
   list: 24 * 3600_000,
 });
 
-// 상세 분석할 상위 보유 토큰 수 (가치 기준)
+// Number of top holdings to analyze in detail (by value)
 export const TOP_HOLDINGS = 20;
 
 export const DEMO_WALLETS_URL = 'data/demo-wallets.json';

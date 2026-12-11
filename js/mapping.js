@@ -6,7 +6,7 @@ const STORE = 'kv';
 const KEY = 'mint-map';
 const TTL = CG_CACHE_TTL_MS?.list ?? 24 * 60 * 60 * 1000;
 
-// IndexedDB 불가 시 메모리 폴백
+// In-memory fallback when IndexedDB is unavailable
 const memory = new Map();
 let dbPromise = null;
 let inflight = null;
@@ -52,7 +52,7 @@ async function writeCache(entry) {
   memory.set(KEY, entry);
   const db = await openDB();
   if (db) {
-    try { await tx(db, 'readwrite', (s) => s.put(entry, KEY)); } catch { /* 메모리 캐시 유지 */ }
+    try { await tx(db, 'readwrite', (s) => s.put(entry, KEY)); } catch { /* keep memory cache */ }
   }
 }
 
@@ -77,7 +77,7 @@ export async function getMapping(force = false) {
       await writeCache(entry);
       return entry.map;
     } catch (err) {
-      if (cached?.map) return cached.map; // stale 폴백
+      if (cached?.map) return cached.map; // stale fallback
       throw new Error(`Failed to build mint mapping: ${err.message}`);
     } finally {
       inflight = null;
@@ -99,7 +99,7 @@ export async function getIdForMint(mint) {
 export async function resolveMints(mints) {
   const out = {};
   let map = {};
-  try { map = await getMapping(); } catch { /* 전부 null */ }
+  try { map = await getMapping(); } catch { /* all null */ }
   for (const mint of mints || []) {
     out[mint] = map[String(mint).toLowerCase()] ?? null;
   }
