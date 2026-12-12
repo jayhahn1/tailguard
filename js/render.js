@@ -268,6 +268,12 @@ function renderStress(s) {
 
   const { totalBefore, totalAfter, pnl, pnlPct, contributions } = result;
   const ranked = [...contributions].sort((a, b) => b.lossUsd - a.lossUsd);
+  const unsoldRanked = contributions
+    .filter((h) => isNum(h.unsold7dUsd) && h.unsold7dUsd > 0)
+    .sort((a, b) => b.unsold7dUsd - a.unsold7dUsd);
+  const unsoldTop = unsoldRanked.slice(0, 3);
+  const unsoldOther = unsoldRanked.slice(3).reduce((sum, h) => sum + h.unsold7dUsd, 0);
+  const cashHeadline = result.cash7dAvailable ? safe(formatUSD, result.cash7dUsd) : 'Unavailable';
   const top = ranked.slice(0, 3);
   const other = ranked.slice(3);
   const otherValue = other.reduce((sum, h) => sum + h.valueUsd, 0);
@@ -300,7 +306,29 @@ function renderStress(s) {
         </tbody>
       </table>
     </div>
-    <p class="note" id="attribution-rounding">Displayed amounts are rounded independently, so rows may differ from the total.</p>`;
+    <p class="note" id="attribution-rounding">Displayed amounts are rounded independently, so rows may differ from the total.</p>
+    <h3>7-day stressed cash-raising estimate</h3>
+    <p class="note">Same price shocks, with reported trading volume halved: how much cash could this wallet raise in 7 days, selling up to 10% of stressed daily volume per day?</p>
+    <div class="stress-grid">
+      <div class="stat"><span class="label">Estimated cash in 7 days (holdings with volume data)</span><span class="value">${cashHeadline}</span></div>
+      <div class="stat"><span class="label">Still to sell after 7 days</span><span class="value">${safe(formatUSD, result.unsold7dUsd)}</span></div>
+      <div class="stat"><span class="label">Volume unknown</span><span class="value">${safe(formatUSD, result.volumeUnknownUsd)}</span></div>
+    </div>
+    ${unsoldTop.length ? `<div class="table-wrap">
+      <table aria-label="Largest amounts still to sell after 7 days">
+        <thead><tr><th>Holding</th><th class="num">Stressed value</th><th class="num">Cash in 7 days</th><th class="num">Still to sell</th></tr></thead>
+        <tbody>
+          ${unsoldTop.map((h) => `<tr>
+            <td>${escapeHtml(h.symbol || '?')}</td>
+            <td class="num">${formatUSD(h.stressedValueUsd)}</td>
+            <td class="num">${formatUSD(h.cash7dUsd)}</td>
+            <td class="num">${formatUSD(h.unsold7dUsd)}</td>
+          </tr>`).join('')}
+          ${unsoldOther > 0 ? `<tr><td>Other holdings</td><td class="num">—</td><td class="num">—</td><td class="num">${formatUSD(unsoldOther)}</td></tr>` : ''}
+        </tbody>
+      </table>
+    </div>` : ''}
+    <p class="note">Cash + still to sell + volume unknown = after-shock value. Sales are modeled concurrently at the stressed price using CoinGecko reported aggregate volume — a scenario estimate, not an executable quote. Holdings with missing volume are shown as volume unknown, never as cash or as illiquid.${result.invalidCount ? ` ${result.invalidCount} invalid holding(s) excluded.` : ''}</p>`;
 }
 
 function renderTrending(s) {

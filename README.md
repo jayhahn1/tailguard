@@ -1,6 +1,6 @@
 # TailGuard
 
-**See the tail risk hiding in your Solana wallet.** TailGuard prices every token in a Solana wallet with CoinGecko market data and scores the portfolio for concentration, liquidity, drawdown, token-authority and stress-scenario risk — all in a static web app with no backend and no API keys.
+Paste a Solana wallet address to see which holdings drive its losses in a simulated selloff and how much cash its priced holdings could raise in seven days if reported trading volume halves. TailGuard uses CoinGecko market-cap tiers to apply price shocks, attributes the dollar loss by holding, and shows which positions would still have value left to sell. The estimate assumes daily sales of up to 10% of stressed reported volume. Holdings with unknown volume and tokens without a price are identified separately. The app runs in your browser without an API key.
 
 - **Hackathon:** Long Tail Hackathon (Superteam × CoinGecko)
 - **Track:** Trading & Financial Markets
@@ -84,6 +84,7 @@ You don't need a wallet to try TailGuard. The app ships with demo wallets (`data
 | **Mint / freeze authority** | Read on-chain from each mint account. | An active mint authority can inflate supply; an active freeze authority can freeze your tokens. |
 | **Volatility** | Standard deviation of daily returns from `market_chart`. | Realized risk per holding. |
 | **Stress test** | Applies adjustable tier shocks to all priced holdings (defaults: Large −10%, Mid −20%, Small −40%, Long-tail −60%). Holdings with unavailable market cap use a flagged 0% fallback. | Shows portfolio value before and after the shock, the three largest dollar losses and the combined loss for other holdings. |
+| **7-day stressed cash-raising estimate** | Same tier price shocks, with reported volume halved. Per holding, cash raisable in 7 days = `min(stressed value, 7 × 10% × 50% × reported 24h volume)`; the rest is still to sell. Missing volume is shown as volume unknown, never as cash or as illiquid. Reuses already-fetched CoinGecko data — zero extra API calls. | Answers the treasury question the two separate scenarios cannot: how much cash could this wallet raise in a week during the selloff, and which holdings tie up the rest? Cash + still to sell + volume unknown reconciles exactly to the after-shock value. |
 
 ## Attribution
 
@@ -118,9 +119,9 @@ MIT — see [LICENSE](LICENSE).
 | English UI | **Complete and live** — verified 2026-12-12: zero Korean lines in `js/` |
 | Stress-test bug | Fixed (commit `f5d53ebd`) |
 | Stress totals | **Fixed this session** — headline + attribution now derive from the same full priced set (was: headline all-priced vs renderer top-20) |
-| New features (this session) | Stress loss attribution (top 3 + Other row); Days-to-Exit volume shock (current vs 50% volume, 1 day → 2 days in fixture) |
+| New features | Stress loss attribution (top 3 + Other row); Days-to-Exit volume shock (current vs 50% volume); **7-day stressed cash-raising estimate** (2026-12-12, Astra re-evaluation: price shock + halved volume, cash / still-to-sell / volume-unknown reconciling to after-shock value, zero extra API calls) |
 | Number fixes (this session) | Days-to-Exit 10% assumption now stated in UI + README; missing volume shows Unavailable (no red flag); ownership verification fixed (signer must match analyzed address + signature checked); stale results cleared on new analysis/failure; partial CoinGecko batches preserved |
-| Tests | `node --check` 8/8 JS files pass; HTML suite **17 passed / 0 failed** (run headlessly in Node with a DOM stub, real modules; `formatPct` test fixed to expect signed `+12.34%`, unsigned variant also asserted) |
+| Tests | `node --check` 8/8 JS files pass; HTML suite **22 passed / 0 failed** (run headlessly in Node with a DOM stub, real modules; `formatPct` test fixed to expect signed `+12.34%`, unsigned variant also asserted) |
 | GitHub Pages | Live at https://jayhahn1.github.io/tailguard/ — new version pushed 2026-12-12 |
 
 **Done:** app, E2E verification, public repo, GitHub Pages, English UI fix, stress fix, Codex feature + review ping-pong (round 2: all 7 fixes verified, no Critical/High remaining).

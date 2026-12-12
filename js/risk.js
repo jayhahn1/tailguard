@@ -66,24 +66,66 @@ export function volatility(prices) {
   return Math.sqrt(variance);
 }
 
+// 7-day stressed cash-raising scenario: price shocks above + reported volume halved,
+// selling up to 10% of stressed daily volume per day for 7 days.
+// Capacity = 7 * 0.10 * 0.50 * volume24h = 0.35 * volume24h (reported USD volume;
+// the price shock is NOT applied to volume again).
+export const CASH_HORIZON_DAYS = 7;
+export const CASH_PARTICIPATION = 0.1;
+export const CASH_VOLUME_SHOCK = 0.5; // volume halves
+
+// Splits a stressed holding value into cash raisable in 7 days, modeled unsold
+// remainder, and volume-unknown value. Missing/non-positive volume with a positive
+// stressed value is unknown (never counted as cash or as illiquid).
+export function stressedCash7d(stressedValueUsd, volume24h) {
+  if (!isNum(stressedValueUsd) || stressedValueUsd <= 0) {
+    return { cash7dUsd: 0, unsold7dUsd: 0, volumeUnknownUsd: 0 };
+  }
+  if (!isNum(volume24h) || volume24h <= 0) {
+    return { cash7dUsd: null, unsold7dUsd: null, volumeUnknownUsd: stressedValueUsd };
+  }
+  const capacity = CASH_HORIZON_DAYS * CASH_PARTICIPATION * CASH_VOLUME_SHOCK * volume24h;
+  const cash = Math.min(stressedValueUsd, capacity);
+  return { cash7dUsd: cash, unsold7dUsd: stressedValueUsd - cash, volumeUnknownUsd: 0 };
+}
+
 export function stressPnl(holdings, shocks = DEFAULT_SHOCKS) {
   let totalBefore = 0;
   let lossUsd = 0;
+  let cash7dUsd = 0;
+  let unsold7dUsd = 0;
+  let volumeUnknownUsd = 0;
+  let invalidCount = 0;
   const contributions = [];
   for (const h of Array.isArray(holdings) ? holdings : []) {
-    if (!h || !isNum(h.valueUsd)) continue;
+    if (!h || !isNum(h.valueUsd)) continue; // unpriced: excluded, listed separately
+    if (h.valueUsd < 0) { invalidCount++; continue; } // invalid position: excluded + flagged
     const missingMarketCap = h.tier === 'Unknown';
     const shock = !missingMarketCap && isNum(shocks?.[h.tier]) ? shocks[h.tier] : 0;
     const loss = -h.valueUsd * shock;
+    const stressedValueUsd = h.valueUsd - loss;
+    const cash = stressedCash7d(stressedValueUsd, h.volume24h);
     totalBefore += h.valueUsd;
     lossUsd += loss;
-    contributions.push({ symbol: h.symbol, valueUsd: h.valueUsd, shock, lossUsd: loss, missingMarketCap });
+    cash7dUsd += cash.cash7dUsd ?? 0;
+    unsold7dUsd += cash.unsold7dUsd ?? 0;
+    volumeUnknownUsd += cash.volumeUnknownUsd;
+    contributions.push({
+      symbol: h.symbol, mint: h.mint ?? null, valueUsd: h.valueUsd, shock, lossUsd: loss,
+      missingMarketCap, volume24h: isNum(h.volume24h) ? h.volume24h : null,
+      stressedValueUsd, ...cash,
+    });
   }
   const pnl = lossUsd === 0 ? 0 : -lossUsd;
+  const totalAfter = totalBefore + pnl;
   return {
-    totalBefore, totalAfter: totalBefore + pnl, pnl,
+    totalBefore, totalAfter, pnl,
     pnlPct: totalBefore > 0 ? pnl / totalBefore : 0,
     contributions,
+    // Reconciles: cash7dUsd + unsold7dUsd + volumeUnknownUsd === totalAfter.
+    cash7dUsd, unsold7dUsd, volumeUnknownUsd, invalidCount,
+    // Headline is Unavailable when every positive stressed dollar lacks volume data.
+    cash7dAvailable: totalAfter <= 0 || volumeUnknownUsd < totalAfter,
   };
 }
 

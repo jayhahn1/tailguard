@@ -146,7 +146,7 @@
         return;
       }
 
-      const { daysToExit, hhi, marketCapTier, stressPnl, summarizeHolding, volatility, DEFAULT_SHOCKS } = risk;
+      const { daysToExit, hhi, marketCapTier, stressPnl, stressedCash7d, summarizeHolding, volatility, DEFAULT_SHOCKS } = risk;
       const { formatUSD, formatPct, truncateAddr } = format;
 
       group('hhi');
@@ -223,6 +223,81 @@
         assertEqual(result.contributions.length, 25);
         assertEqual(result.contributions.reduce((sum, h) => sum + h.lossUsd, 0), -result.pnl);
         assertEqual(result.pnl, -14_430);
+      });
+
+      group('7-day stressed cash-raising estimate');
+      await test('Astra fixture: 3050 before, -1180 P&L, 1870 after = 730 cash + 940 unsold + 200 unknown', () => {
+        const holdings = [
+          { symbol: 'SAME', mint: 'A', valueUsd: 1000, tier: 'Long-tail', volume24h: 400 },
+          { symbol: 'SAME', mint: 'B', valueUsd: 1200, tier: 'Small', volume24h: 200 },
+          { symbol: 'C', mint: 'C', valueUsd: 500, tier: 'Large', volume24h: 2000 },
+          { symbol: 'D', mint: 'D', valueUsd: 250, tier: 'Mid', volume24h: null },
+          { symbol: 'E', mint: 'E', valueUsd: 100, tier: 'Unknown', volume24h: 200 },
+          { symbol: 'F', mint: 'F', valueUsd: null, tier: 'Unpriced', volume24h: null },
+        ];
+        const r = stressPnl(holdings, DEFAULT_SHOCKS);
+        assertClose(r.totalBefore, 3050, 1e-8, 'before');
+        assertClose(r.pnl, -1180, 1e-8, 'pnl');
+        assertClose(r.totalAfter, 1870, 1e-8, 'after');
+        assertClose(r.cash7dUsd, 730, 1e-8, 'cash');
+        assertClose(r.unsold7dUsd, 940, 1e-8, 'unsold');
+        assertClose(r.volumeUnknownUsd, 200, 1e-8, 'unknown');
+        assertClose(r.cash7dUsd + r.unsold7dUsd + r.volumeUnknownUsd, r.totalAfter, 1e-8, 'reconciles');
+        assertEqual(r.contributions.length, 5, 'unpriced excluded');
+        const unsold = r.contributions.filter((h) => h.unsold7dUsd > 0)
+          .sort((a, b) => b.unsold7dUsd - a.unsold7dUsd).map((h) => h.mint);
+        assertEqual(unsold.join(','), 'B,A,E', 'unsold ranking keeps mint identity');
+        const c = r.contributions.find((h) => h.mint === 'C');
+        assertClose(c.cash7dUsd, 450, 1e-8, 'fully liquid cash');
+        assertClose(c.unsold7dUsd, 0, 1e-8, 'fully liquid unsold');
+        assertEqual(r.cash7dAvailable, true, 'headline available');
+      });
+      await test('slider update: Long-tail -80% → 1670 after = 730 cash + 740 unsold + 200 unknown', () => {
+        const holdings = [
+          { mint: 'A', valueUsd: 1000, tier: 'Long-tail', volume24h: 400 },
+          { mint: 'B', valueUsd: 1200, tier: 'Small', volume24h: 200 },
+          { mint: 'C', valueUsd: 500, tier: 'Large', volume24h: 2000 },
+          { mint: 'D', valueUsd: 250, tier: 'Mid', volume24h: null },
+          { mint: 'E', valueUsd: 100, tier: 'Unknown', volume24h: 200 },
+        ];
+        const r = stressPnl(holdings, { ...DEFAULT_SHOCKS, 'Long-tail': -0.8 });
+        assertClose(r.totalAfter, 1670, 1e-8, 'after');
+        assertClose(r.cash7dUsd, 730, 1e-8, 'cash unchanged (volume-constrained)');
+        assertClose(r.unsold7dUsd, 740, 1e-8, 'unsold');
+        assertClose(r.volumeUnknownUsd, 200, 1e-8, 'unknown');
+      });
+      await test('missing/zero/negative/NaN volume → all stressed value unknown, headline Unavailable', () => {
+        for (const volume24h of [null, 0, -1, NaN]) {
+          const r = stressPnl([{ mint: 'D', valueUsd: 250, tier: 'Mid', volume24h }], DEFAULT_SHOCKS);
+          assertClose(r.totalAfter, 200, 1e-8, 'after');
+          assertClose(r.cash7dUsd, 0, 1e-8, 'covered cash');
+          assertClose(r.unsold7dUsd, 0, 1e-8, 'modeled unsold');
+          assertClose(r.volumeUnknownUsd, 200, 1e-8, 'unknown');
+          assertEqual(r.cash7dAvailable, false, 'headline unavailable');
+        }
+      });
+      await test('capacity equality, zero value, invalid negative position', () => {
+        const eq = stressedCash7d(350, 1000);
+        assertClose(eq.cash7dUsd, 350, 1e-8, 'equality cash');
+        assertClose(eq.unsold7dUsd, 0, 1e-8, 'equality unsold');
+        const zero = stressPnl([{ mint: 'Z', valueUsd: 0, tier: 'Large', volume24h: null }], DEFAULT_SHOCKS);
+        assertClose(zero.cash7dUsd + zero.unsold7dUsd + zero.volumeUnknownUsd, 0, 1e-8, 'zero buckets');
+        const invalid = stressPnl([{ mint: 'X', valueUsd: -10, tier: 'Large', volume24h: 100 }], DEFAULT_SHOCKS);
+        assertClose(invalid.totalBefore, 0, 1e-8, 'invalid excluded from before');
+        assertClose(invalid.totalAfter, 0, 1e-8, 'invalid excluded from after');
+        assertEqual(invalid.invalidCount, 1, 'invalid flagged');
+      });
+      await test('21 holdings: 2100 after = 735 cash + 1365 unsold, Other unsold 1170', () => {
+        const holdings = Array.from({ length: 21 }, (_, i) => ({
+          mint: `M${i}`, valueUsd: 100, tier: 'Unknown', volume24h: 100,
+        }));
+        const r = stressPnl(holdings, DEFAULT_SHOCKS);
+        assertClose(r.totalAfter, 2100, 1e-8, 'after');
+        assertClose(r.cash7dUsd, 735, 1e-8, 'cash');
+        assertClose(r.unsold7dUsd, 1365, 1e-8, 'unsold');
+        const ranked = r.contributions.map((h) => h.unsold7dUsd).sort((a, b) => b - a);
+        assertClose(ranked.slice(0, 3).reduce((s, x) => s + x, 0), 195, 1e-8, 'top3 unsold');
+        assertClose(ranked.slice(3).reduce((s, x) => s + x, 0), 1170, 1e-8, 'other unsold');
       });
 
       group('volatility');
