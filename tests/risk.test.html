@@ -146,7 +146,7 @@
         return;
       }
 
-      const { hhi, marketCapTier, stressPnl, volatility, DEFAULT_SHOCKS } = risk;
+      const { daysToExit, hhi, marketCapTier, stressPnl, summarizeHolding, volatility, DEFAULT_SHOCKS } = risk;
       const { formatUSD, formatPct, truncateAddr } = format;
 
       group('hhi');
@@ -177,6 +177,22 @@
         assertEqual(marketCapTier(null), 'Unknown');
       });
 
+      group('Days-to-Exit');
+      await test('10% daily participation gives 1 day, doubling at half volume', () => {
+        assertEqual(daysToExit(100_000, 1_000_000), 1);
+        assertEqual(daysToExit(100_000, 500_000), 2);
+      });
+      await test('USD-only holding remains priced with unavailable liquidity and no tier shock', () => {
+        const holding = summarizeHolding({ amount: 100, priceUsd: 1 });
+        assertEqual(holding.valueUsd, 100);
+        assertEqual(holding.daysToExit, null);
+        assertEqual(holding.badges.liquidity, 'unknown');
+        const result = stressPnl([holding]);
+        assertEqual(result.totalAfter, 100);
+        assertEqual(result.contributions[0].missingMarketCap, true);
+        assertEqual(result.contributions[0].shock, 0);
+      });
+
       group('stressPnl');
       await test('DEFAULT_SHOCKS has expected tier shocks', () => {
         assert(DEFAULT_SHOCKS, 'DEFAULT_SHOCKS is not exported');
@@ -197,6 +213,17 @@
         assertClose(before, 200, 1e-6, 'before');
         assertClose(after, 130, 1e-6, 'after');
       });
+      await test('stress totals include all 25 priced holdings and reconcile with their individual losses', () => {
+        const holdings = Array.from({ length: 25 }, (_, i) => ({
+          valueUsd: (i + 1) * 100,
+          tier: i % 2 === 0 ? 'Large' : 'Long-tail',
+        }));
+        const result = stressPnl(holdings, { ...DEFAULT_SHOCKS, Large: -0.3 });
+        assertEqual(result.totalBefore, 32_500);
+        assertEqual(result.contributions.length, 25);
+        assertEqual(result.contributions.reduce((sum, h) => sum + h.lossUsd, 0), -result.pnl);
+        assertEqual(result.pnl, -14_430);
+      });
 
       group('volatility');
       await test('volatility([100, 110, 99, 108]) ≈ 0.113 (±0.002)', () => {
@@ -207,8 +234,9 @@
       await test("formatUSD(1234.5) → '$1,234.50'", () => {
         assertMatch(formatUSD(1234.5), /^\$1,234\.50?$/);
       });
-      await test("formatPct(0.1234) → '12.34%'", () => {
-        assertMatch(formatPct(0.1234), /^12\.34\s?%$/);
+      await test("formatPct(0.1234) → '+12.34%' (signed by default; unsigned for magnitudes)", () => {
+        assertMatch(formatPct(0.1234), /^\+12\.34\s?%$/);
+        assertMatch(formatPct(0.1234, { signed: false }), /^12\.34\s?%$/);
       });
       await test("truncateAddr('DBR2ZUvj…scrctQK') → 'DBR2…ctQK'", () => {
         const out = truncateAddr('DBR2ZUvjZTcgy6R9US64t96pBEZMyr9DPW6G2scrctQK');

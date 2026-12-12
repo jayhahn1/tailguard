@@ -86,21 +86,44 @@ export function onAccountChange(cb) {
   };
 }
 
-export async function signMessage(message) {
+export async function signMessage(message, expectedAddress) {
   const provider = detectProvider();
   if (!provider || typeof provider.signMessage !== 'function') {
     throw new Error('Wallet does not support signMessage');
   }
+  if (!expectedAddress || pubkeyToString(provider.publicKey) !== expectedAddress) {
+    throw new Error('Connected wallet does not match the analyzed address.');
+  }
+  const PublicKey = web3()?.PublicKey;
+  const subtle = globalThis.crypto?.subtle;
+  if (!PublicKey || !subtle) throw new Error('Ed25519 verification is unavailable in this browser.');
+
   const encoded = new TextEncoder().encode(message);
-  const res = await provider.signMessage(encoded, 'utf8');
+  const res = await provider.signMessage(encoded.slice(), 'utf8');
+  if (pubkeyToString(provider.publicKey) !== expectedAddress ||
+      (res?.publicKey != null && pubkeyToString(res.publicKey) !== expectedAddress)) {
+    throw new Error('Signer does not match the analyzed address.');
+  }
   // Phantom: {signature, publicKey}, some wallets: Uint8Array
   const sigBytes = res instanceof Uint8Array ? res : res?.signature;
   if (!sigBytes) throw new Error('Wallet returned no signature');
   const bytes = sigBytes instanceof Uint8Array ? sigBytes : new Uint8Array(sigBytes);
+  let verified;
+  try {
+    const rawKey = new PublicKey(expectedAddress).toBytes();
+    const key = await subtle.importKey('raw', rawKey, 'Ed25519', false, ['verify']);
+    verified = await subtle.verify('Ed25519', key, bytes, encoded);
+  } catch {
+    throw new Error('Could not verify the Ed25519 signature in this browser.');
+  }
+  if (!verified) throw new Error('Invalid signature for the ownership message.');
+  if (pubkeyToString(provider.publicKey) !== expectedAddress) {
+    throw new Error('Connected wallet does not match the analyzed address.');
+  }
   return {
     signature: base58Encode(bytes),
     signatureHex: toHex(bytes),
-    publicKey: pubkeyToString(res?.publicKey || provider.publicKey),
+    publicKey: expectedAddress,
   };
 }
 

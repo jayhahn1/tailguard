@@ -25,8 +25,8 @@ export function maxWeight(weights) {
 // Assumes you can sell 10% of daily volume per day
 export function daysToExit(holdingUsd, volume24h) {
   if (!isNum(holdingUsd)) return null;
+  if (!isNum(volume24h) || volume24h <= 0) return null;
   if (holdingUsd <= 0) return 0;
-  if (!isNum(volume24h) || volume24h <= 0) return Infinity;
   return holdingUsd / (volume24h * 0.1);
 }
 
@@ -37,7 +37,7 @@ export function drawdownFromAth(price, ath) {
 }
 
 export function marketCapTier(marketCap) {
-  if (!isNum(marketCap)) return 'Long-tail';
+  if (!isNum(marketCap) || marketCap <= 0) return 'Unknown';
   if (marketCap >= 1e9) return 'Large';
   if (marketCap >= 1e8) return 'Mid';
   if (marketCap >= 1e7) return 'Small';
@@ -68,15 +68,23 @@ export function volatility(prices) {
 
 export function stressPnl(holdings, shocks = DEFAULT_SHOCKS) {
   let totalBefore = 0;
-  let totalAfter = 0;
+  let lossUsd = 0;
+  const contributions = [];
   for (const h of Array.isArray(holdings) ? holdings : []) {
     if (!h || !isNum(h.valueUsd)) continue;
-    const shock = isNum(shocks?.[h.tier]) ? shocks[h.tier] : 0;
+    const missingMarketCap = h.tier === 'Unknown';
+    const shock = !missingMarketCap && isNum(shocks?.[h.tier]) ? shocks[h.tier] : 0;
+    const loss = -h.valueUsd * shock;
     totalBefore += h.valueUsd;
-    totalAfter += h.valueUsd * (1 + shock);
+    lossUsd += loss;
+    contributions.push({ symbol: h.symbol, valueUsd: h.valueUsd, shock, lossUsd: loss, missingMarketCap });
   }
-  const pnl = totalAfter - totalBefore;
-  return { totalBefore, totalAfter, pnl, pnlPct: totalBefore > 0 ? pnl / totalBefore : 0 };
+  const pnl = lossUsd === 0 ? 0 : -lossUsd;
+  return {
+    totalBefore, totalAfter: totalBefore + pnl, pnl,
+    pnlPct: totalBefore > 0 ? pnl / totalBefore : 0,
+    contributions,
+  };
 }
 
 // Lower metric = safer. Infinity → red.
@@ -94,7 +102,7 @@ export const drawdownBadge = (dd) => riskBadge(dd, THRESHOLDS.drawdown);
 
 // h.amount is the UI amount (already decimals-adjusted)
 export function summarizeHolding(h = {}) {
-  const base = { symbol: h.symbol ?? null, mint: h.mint ?? null, weight: null };
+  const base = { ...h, symbol: h.symbol ?? null, mint: h.mint ?? null, weight: null };
 
   if (!isNum(h.priceUsd)) {
     return {
@@ -116,6 +124,7 @@ export function summarizeHolding(h = {}) {
     ...base,
     valueUsd,
     tier: marketCapTier(h.marketCap),
+    volume24h: h.volume24h ?? null,
     daysToExit: dte,
     drawdown,
     badges: {

@@ -52,7 +52,7 @@
     <section id="summary" class="cards"></section>
 
     <section class="card">
-      <h2>Holdings</h2>
+      <h2 id="holdings-heading">Holdings</h2>
       <div class="table-wrap">
         <table>
           <thead>
@@ -72,6 +72,12 @@
           <tbody id="holdings-body"></tbody>
         </table>
       </div>
+      <p class="note">Days-to-Exit is a volume-based estimate at 10% of reported daily aggregate market volume (CoinGecko).</p>
+      <div id="exit-scenario" hidden>
+        <label for="exit-holding">Days-to-Exit volume scenario</label>
+        <select id="exit-holding"></select>
+        <p id="exit-estimates" aria-live="polite"></p>
+      </div>
     </section>
 
     <section id="unpriced-section" class="card" hidden>
@@ -86,6 +92,7 @@
 
     <section class="card">
       <h2>Stress test</h2>
+      <p class="note">Priced holdings only</p>
       <div id="stress-sliders" class="sliders">
         <label>Large <input type="range" min="-90" max="0" value="-10" step="1" data-shock="Large"></label>
         <label>Mid <input type="range" min="-90" max="0" value="-20" step="1" data-shock="Mid"></label>

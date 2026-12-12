@@ -1,7 +1,7 @@
 import {
   formatUSD, formatPct, formatNum, formatCompact, formatDays, truncateAddr, timeAgo,
 } from './format.js';
-import { stressPnl, THRESHOLDS, DEFAULT_SHOCKS } from './risk.js';
+import { daysToExit, THRESHOLDS } from './risk.js';
 
 const BADGE_TEXT = { green: 'Safe', amber: 'Caution', red: 'Risky', unknown: 'Unknown' };
 const BADGE_LABEL = { concentration: 'Concentration', liquidity: 'Liquidity', drawdown: 'Drawdown' };
@@ -30,6 +30,8 @@ const safe = (fn, v, fallback = '—') => {
 
 // For magnitude values: no '+' on positive numbers (weight, drawdown)
 const formatPctUnsigned = (v) => formatPct(v, { signed: false });
+const exitDaysFormat = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 });
+const formatExitEstimate = (days) => isNum(days) ? `${exitDaysFormat.format(days)} d` : 'Unavailable';
 
 function badge(level, title = '') {
   const cls = BADGE_TEXT[level] ? level : 'unknown';
@@ -89,7 +91,7 @@ export function renderAll(state = {}) {
   if (!s.error) lastErrorShown = null;
 
   const sections = [
-    renderCgStatus, renderSummary, renderHoldings, renderUnpriced, renderRiskSummary,
+    renderCgStatus, renderSummary, renderHoldings, renderExitScenario, renderUnpriced, renderRiskSummary,
     renderStress, renderTrending, renderGlobal, renderDecisionLog, renderLastUpdated,
   ];
   for (const fn of sections) {
@@ -114,14 +116,14 @@ function renderCgStatus(s) {
 function renderSummary(s) {
   const el = $('summary');
   if (!el) return;
-  const holdings = s.holdings ?? [];
+  const pricedCount = s.priced?.length ?? 0;
   const unpricedCount = s.unpriced?.length ?? 0;
 
   el.innerHTML = `
     <div class="summary-grid">
       <div class="stat"><span class="label">Total value</span><span class="value">${safe(formatUSD, s.totalUsd)}</span></div>
-      <div class="stat"><span class="label">SOL balance</span><span class="value">${safe(formatNum, s.solBalance)} SOL</span></div>
-      <div class="stat"><span class="label">Holdings</span><span class="value">${holdings.length}</span></div>
+      <div class="stat"><span class="label">SOL balance</span><span class="value">${safe(formatNum, s.solBalance)}${isNum(s.solBalance) ? ' SOL' : ''}</span></div>
+      <div class="stat"><span class="label">Priced holdings</span><span class="value">${pricedCount}${unpricedCount ? ` of ${pricedCount + unpricedCount}` : ''}</span></div>
       <div class="stat"><span class="label">Unpriced</span><span class="value">${unpricedCount}</span></div>
       <div class="stat"><span class="label">HHI</span><span class="value">${fmtHhi(s.hhi)} ${badge(hhiLevel(s.hhi), 'Concentration (HHI)')}</span></div>
     </div>
@@ -139,6 +141,11 @@ function renderHoldings(s) {
   const tbody = $('holdings-body');
   if (!tbody) return;
   const holdings = s.holdings ?? [];
+  const heading = $('holdings-heading');
+  if (heading) {
+    heading.textContent = (s.priced?.length ?? 0) > holdings.length
+      ? `Top ${holdings.length} by value` : 'Holdings';
+  }
 
   if (!holdings.length) {
     tbody.innerHTML = `<tr><td colspan="10" class="empty">${s.loading ? 'Loading…' : 'No holdings.'}</td></tr>`;
@@ -162,11 +169,36 @@ function renderHoldings(s) {
       <td class="num">${unpriced ? '—' : safe(formatPctUnsigned, h.weight)}</td>
       <td class="num ${chgCls}">${safe(formatPct, chg)}</td>
       <td>${escapeHtml(h.tier ?? '—')}</td>
-      <td class="num">${safe(formatDays, h.daysToExit)}</td>
+      <td class="num">${safe(formatDays, h.daysToExit, 'Unavailable')}</td>
       <td class="num">${safe(formatPctUnsigned, h.drawdown)}</td>
       <td class="badges">${badges}</td>
     </tr>`;
   }).join('');
+}
+
+function renderExitScenario(s) {
+  const el = $('exit-scenario');
+  if (!el) return;
+  const holdings = (s.priced ?? []).filter((h) => isNum(h.valueUsd));
+  el.hidden = holdings.length === 0;
+  if (el.hidden) {
+    $('exit-holding').innerHTML = '';
+    $('exit-estimates').textContent = '';
+    return;
+  }
+
+  const select = $('exit-holding');
+  const selected = holdings.find((h) => h.mint === s.exitHoldingMint) ?? holdings[0];
+  select.innerHTML = holdings.map((h) => {
+    const label = h.symbol || truncateAddr(h.mint);
+    return `<option value="${escapeHtml(h.mint)}">${escapeHtml(label)}</option>`;
+  }).join('');
+  select.value = selected.mint;
+
+  const current = formatExitEstimate(selected.daysToExit);
+  const halfVolume = isNum(selected.volume24h) ? selected.volume24h / 2 : null;
+  const reduced = formatExitEstimate(daysToExit(selected.valueUsd, halfVolume));
+  $('exit-estimates').textContent = `Current reported volume: ${current} · 50% lower volume: ${reduced}`;
 }
 
 function renderUnpriced(s) {
@@ -197,7 +229,8 @@ function renderUnpriced(s) {
 function renderRiskSummary(s) {
   const el = $('risk-summary');
   if (!el) return;
-  const priced = (s.holdings ?? []).filter((h) => isNum(h.valueUsd));
+  const priced = s.priced ?? [];
+  const unknownLiquidity = priced.filter((h) => !isNum(h.daysToExit)).length;
 
   const top = priced.reduce((a, h) => (isNum(h.weight) && (!a || h.weight > a.weight) ? h : a), null);
   const riskiest = priced
@@ -214,7 +247,7 @@ function renderRiskSummary(s) {
     riskLine = `<strong>${escapeHtml(riskiest.symbol)}</strong> (${safe(formatUSD, riskiest.valueUsd)}) ${badge('red', 'Liquidity')}
       <div class="reason">${escapeHtml(reason)}</div>`;
   } else {
-    riskLine = priced.length ? 'No liquidity-risk (red) tokens' : '—';
+    riskLine = priced.length > unknownLiquidity ? 'No red flags among estimated holdings' : '—';
   }
 
   el.innerHTML = `
@@ -222,37 +255,52 @@ function renderRiskSummary(s) {
       <li><span class="label">HHI</span> ${fmtHhi(s.hhi)} ${badge(hhiLevel(s.hhi), 'Concentration (HHI)')}</li>
       <li><span class="label">Largest holding</span> ${top ? `${escapeHtml(top.symbol)} ${safe(formatPctUnsigned, top.weight)} ${badge(top.badges?.concentration, 'Concentration')}` : '—'}</li>
       <li><span class="label">Unpriced</span> ${s.unpriced?.length ?? 0}</li>
-      <li><span class="label">Riskiest token</span> ${riskLine}</li>
+      <li><span class="label">Priced holdings without a liquidity estimate</span> ${unknownLiquidity}</li>
+      <li><span class="label">Largest holding flagged for liquidity risk</span> ${riskLine}</li>
     </ul>`;
 }
 
 function renderStress(s) {
   const el = $('stress-result');
   if (!el) return;
-  const holdings = (s.holdings ?? []).filter((h) => isNum(h.valueUsd));
-  if (!holdings.length) { el.innerHTML = '<p class="empty">No holdings to evaluate.</p>'; return; }
+  const result = s.stress?.result;
+  if (!result?.contributions.length) { el.innerHTML = '<p class="empty">No holdings to evaluate.</p>'; return; }
 
-  const shocks = s.stress && s.stress.shocks && Object.keys(s.stress.shocks).length ? s.stress.shocks : DEFAULT_SHOCKS;
-  let r;
-  try { r = stressPnl(holdings, shocks); } catch (e) {
-    console.warn('[render] stressPnl failed', e);
-    el.innerHTML = '<p class="empty">Stress test calculation failed</p>';
-    return;
-  }
-  r = r ?? {};
-  const before = r.before ?? r.totalBefore ?? r.base ?? s.totalUsd ?? 0;
-  const after = r.after ?? r.totalAfter ?? r.stressed ?? before;
-  const pnl = r.pnl ?? (after - before);
-  const pnlPct = r.pnlPct ?? (before ? pnl / before : 0);
+  const { totalBefore, totalAfter, pnl, pnlPct, contributions } = result;
+  const ranked = [...contributions].sort((a, b) => b.lossUsd - a.lossUsd);
+  const top = ranked.slice(0, 3);
+  const other = ranked.slice(3);
+  const otherValue = other.reduce((sum, h) => sum + h.valueUsd, 0);
+  const otherLoss = other.reduce((sum, h) => sum + h.lossUsd, 0);
+  const otherShock = otherValue > 0 ? -otherLoss / otherValue : 0;
+  const otherMissingCap = other.filter((h) => h.missingMarketCap).length;
   const level = pnl < 0 ? 'red' : 'green';
 
   el.innerHTML = `
     <div class="stress-grid">
-      <div class="stat"><span class="label">Before shock</span><span class="value">${safe(formatUSD, before)}</span></div>
-      <div class="stat"><span class="label">After shock</span><span class="value">${safe(formatUSD, after)}</span></div>
+      <div class="stat"><span class="label">Before shock</span><span class="value">${safe(formatUSD, totalBefore)}</span></div>
+      <div class="stat"><span class="label">After shock</span><span class="value">${safe(formatUSD, totalAfter)}</span></div>
       <div class="stat ${level}"><span class="label">P&L</span>
         <span class="value">${safe(formatUSD, pnl)} (${safe(formatPct, pnlPct)})</span></div>
-    </div>`;
+    </div>
+    <div class="table-wrap">
+      <table aria-label="Stress loss attribution" aria-describedby="attribution-rounding">
+        <thead><tr><th>Holding</th><th class="num">Applied shock</th><th class="num">Dollar loss</th></tr></thead>
+        <tbody>
+          ${top.map((h) => `<tr>
+            <td>${escapeHtml(h.symbol || '?')}${h.missingMarketCap ? ' (Market cap unavailable)' : ''}</td>
+            <td class="num">${formatPct(h.shock)}</td>
+            <td class="num">${formatUSD(h.lossUsd)}</td>
+          </tr>`).join('')}
+          <tr>
+            <td>Other holdings${otherMissingCap ? ` (${otherMissingCap} with market cap unavailable, 0% fallback)` : ''}</td>
+            <td class="num">${formatPct(otherShock)}${other.length ? ' (value-weighted)' : ''}</td>
+            <td class="num">${formatUSD(otherLoss)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note" id="attribution-rounding">Displayed amounts are rounded independently, so rows may differ from the total.</p>`;
 }
 
 function renderTrending(s) {

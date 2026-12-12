@@ -2,7 +2,7 @@
 import { SOLANA_RPC_URL, TOP_HOLDINGS, DEMO_WALLETS_URL } from './config.js';
 import {
   summarizeHolding, applyWeights, hhi, stressPnl,
-  marketCapTier, volatility, DEFAULT_SHOCKS,
+  volatility, DEFAULT_SHOCKS,
 } from './risk.js';
 import { formatUSD, formatPct, truncateAddr } from './format.js';
 import {
@@ -22,6 +22,7 @@ const MAX_LOG = 20;
 const VOL_TOP_N = 5;
 const VOL_DAYS = 30;
 const SOL_MINT = 'So11111111111111111111111111111111111111112';
+const isUsablePrice = (price) => Number.isFinite(price) && price > 0;
 const BASE58_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 export const state = {
@@ -37,6 +38,7 @@ export const state = {
   loading: false,
   error: null,
   stress: { shocks: { ...DEFAULT_SHOCKS }, result: null },
+  exitHoldingMint: null,
   trending: [],
   global: null,
   decisionLog: loadDecisionLog(),
@@ -102,8 +104,20 @@ function normalizeTokenAccounts(accounts) {
 
 /* ---------- Analysis ---------- */
 
+function clearAnalysisResults() {
+  Object.assign(state, {
+    solBalance: null, holdings: [], priced: [], unpriced: [],
+    totalUsd: null, hhi: null, lastUpdated: null, exitHoldingMint: null,
+  });
+  state.stress.result = null;
+}
+
 export async function analyzeAddress(address) {
   const addr = (address || '').trim();
+  const seq = ++analyzeSeq;
+  clearAnalysisResults();
+  state.address = null;
+  state.loading = false;
   if (!isValidAddress(addr)) {
     state.error = 'Invalid Solana address (32-44-char base58).';
     showError(state.error);
@@ -111,11 +125,10 @@ export async function analyzeAddress(address) {
     return;
   }
 
-  const seq = ++analyzeSeq;
   state.loading = true;
   state.error = null;
   state.address = addr;
-  showStatus(`Analyzing ${truncateAddr(addr)}…`);
+  showError(null);
   safeRender();
 
   try {
@@ -137,15 +150,16 @@ export async function analyzeAddress(address) {
     if (balances.has(SOL_MINT) && !mapping.get(SOL_MINT)) mapping.set(SOL_MINT, 'solana');
 
     const ids = [...new Set(mints.map((m) => mapping.get(m)).filter(Boolean))];
-    const unmappedMints = mints.filter((m) => !mapping.get(m));
-
-    const [markets, tokenPrices] = await Promise.all([
-      ids.length ? getMarkets(ids).catch(() => []) : [],
-      unmappedMints.length ? getTokenPrices(unmappedMints).catch(() => ({})) : {},
-    ]);
+    const markets = await getMarkets(ids);
     if (seq !== analyzeSeq) return;
 
-    const marketById = new Map((markets || []).map((m) => [m.id, m]));
+    const marketById = new Map(markets
+      .filter((m) => isUsablePrice(m?.current_price))
+      .map((m) => [m.id, m]));
+    const fallbackMints = mints.filter((mint) => !marketById.has(mapping.get(mint)));
+    const tokenPrices = await getTokenPrices(fallbackMints);
+    if (seq !== analyzeSeq) return;
+
     const priced = [];
     const unpriced = [];
 
@@ -156,7 +170,7 @@ export async function analyzeAddress(address) {
       const tp = !m ? (tokenPrices?.[mint] || tokenPrices?.[mint.toLowerCase()]) : null;
 
       let holding = null;
-      if (m && Number.isFinite(m.current_price)) {
+      if (m) {
         holding = {
           mint, id, amount,
           symbol: (m.symbol || '').toUpperCase(),
@@ -169,23 +183,22 @@ export async function analyzeAddress(address) {
           ath: m.ath ?? null,
           source: 'markets',
         };
-      } else if (tp && Number.isFinite(tp.usd)) {
+      } else if (isUsablePrice(tp?.usd)) {
         holding = {
           mint, id: id || null, amount,
           symbol: truncateAddr(mint),
           name: null,
           image: null,
           priceUsd: Number(tp.usd),
-          marketCap: tp.usd_market_cap ?? null,
-          priceChange24h: tp.usd_24h_change ?? null,
-          volume24h: tp.usd_24h_vol ?? null,
+          marketCap: null,
+          priceChange24h: null,
+          volume24h: null,
           ath: null,
           source: 'token_price',
         };
       }
 
       if (holding) {
-        holding.tier = marketCapTier(holding.marketCap);
         priced.push(holding);
       } else {
         unpriced.push({ mint, id: id || null, amount });
@@ -195,7 +208,6 @@ export async function analyzeAddress(address) {
     const summaries = applyWeights(priced.map(summarizeHolding))
       .sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0));
 
-    const totalUsd = summaries.reduce((s, h) => s + (Number(h.valueUsd) || 0), 0);
     const concentration = hhi(summaries.map((h) => h.weight || 0));
 
     // 30-day volatility for the top N holdings (null on failure)
@@ -215,6 +227,8 @@ export async function analyzeAddress(address) {
     top.forEach((h, i) => { h.volatility = vols[i]; });
     summaries.slice(VOL_TOP_N).forEach((h) => { h.volatility ??= null; });
 
+    const stressResult = stressPnl(summaries, state.stress.shocks);
+    const totalUsd = stressResult.totalBefore;
     Object.assign(state, {
       solBalance,
       priced: summaries,
@@ -222,9 +236,11 @@ export async function analyzeAddress(address) {
       holdings: summaries.slice(0, TOP_HOLDINGS),
       totalUsd,
       hhi: concentration,
+      exitHoldingMint: summaries.some((h) => h.mint === state.exitHoldingMint)
+        ? state.exitHoldingMint : (summaries[0]?.mint ?? null),
       lastUpdated: Date.now(),
     });
-    state.stress.result = stressPnl(state.priced, state.stress.shocks);
+    state.stress.result = stressResult;
 
     pushDecision({
       ts: state.lastUpdated,
@@ -242,6 +258,7 @@ export async function analyzeAddress(address) {
       summaries[0] ? formatPct(summaries[0].weight) : '-'}`);
   } catch (e) {
     if (seq !== analyzeSeq) return;
+    clearAnalysisResults();
     console.error('[tailguard] analyze failed', e);
     state.error = `Analysis failed: ${e?.message || e}`;
     showError(state.error);
@@ -300,17 +317,27 @@ export async function disconnectWallet() {
 }
 
 export async function verifyOwnership() {
-  if (!state.connected || !state.address) {
+  if (!state.connected) {
     showError('Connect your wallet first.');
     return;
   }
-  const msg = `TailGuard ownership check\nAddress: ${state.address}\nNonce: ${crypto.randomUUID?.() || Math.random().toString(36).slice(2)}\nTime: ${new Date().toISOString()}`;
+  const address = state.address;
+  if (!address || state.lastUpdated === null) {
+    showError('Complete a wallet analysis first.');
+    return;
+  }
+  const seq = analyzeSeq;
   try {
-    const sig = await signMessage(msg);
-    if (!sig) throw new Error('No signature returned.');
-    showStatus(`✅ Ownership verified · ${truncateAddr(state.address)}`);
+    const msg = `TailGuard ownership check\nAddress: ${address}\nNonce: ${crypto.randomUUID()}\nTime: ${new Date().toISOString()}`;
+    await signMessage(msg, address);
+    if (!state.connected || seq !== analyzeSeq) {
+      throw new Error('The analyzed address or wallet connection changed. Try again.');
+    }
+    showError(null);
+    showStatus(`✅ Ownership verified · ${truncateAddr(address)}`);
   } catch (e) {
-    showError(`Signature failed: ${e?.message || e}`);
+    showStatus('');
+    showError(`Ownership verification failed: ${e?.message || e}`);
   }
 }
 
@@ -398,6 +425,10 @@ export async function init() {
   });
 
   bindStressSliders();
+  $('#exit-holding')?.addEventListener('change', (e) => {
+    state.exitHoldingMint = e.currentTarget.value;
+    safeRender();
+  });
   safeRender();
 
   console.debug('[tailguard] RPC', SOLANA_RPC_URL);

@@ -141,26 +141,24 @@ export async function getMarkets(ids, opts = {}) {
   const list = uniq(ids || []);
   if (!list.length) return [];
   const sorted = [...list].sort();
-  const key = 'markets:' + sorted.join(',');
-
-  return cached(
-    key,
-    CG_CACHE_TTL_MS.markets,
-    async () => {
-      const full = marketsPath(sorted);
-      const chunks =
-        sorted.length <= 250 && (CG_BASE + full).length <= MAX_URL_LEN
-          ? [sorted]
-          : chunkForUrl(sorted, 100, marketsPath);
-      const out = [];
-      for (const c of chunks) {
-        const r = await request(marketsPath(c));
-        if (Array.isArray(r)) out.push(...r);
-      }
-      return out;
-    },
-    opts.force
-  );
+  const chunks =
+    sorted.length <= 250 && (CG_BASE + marketsPath(sorted)).length <= MAX_URL_LEN
+      ? [sorted]
+      : chunkForUrl(sorted, 100, marketsPath);
+  const out = [];
+  for (const chunk of chunks) {
+    try {
+      const rows = await cached('markets:' + chunk.join(','), CG_CACHE_TTL_MS.markets, async () => {
+        const data = await request(marketsPath(chunk));
+        if (!Array.isArray(data)) throw new Error('CoinGecko /coins/markets: unexpected response');
+        return data;
+      }, opts.force);
+      out.push(...rows);
+    } catch {
+      // Keep successful chunks. The caller can try mint pricing for missing prices.
+    }
+  }
+  return out;
 }
 
 export async function getSolPrice() {
@@ -186,10 +184,12 @@ export async function getTokenPrices(mints) {
 
   for (const chunk of chunkForUrl(list, 100, tokenPricePath)) {
     const key = 'tokenprice:' + [...chunk].sort().join(',');
-    const data = await cached(key, CG_CACHE_TTL_MS.price, () => request(tokenPricePath(chunk)));
+    const data = await cached(key, CG_CACHE_TTL_MS.price, () => request(tokenPricePath(chunk)))
+      .catch(() => ({})); // Keep prices from other chunks.
     for (const [addr, v] of Object.entries(data || {})) {
       const mint = byLower.get(addr.toLowerCase()) ?? addr;
-      if (v && typeof v.usd === 'number') result[mint] = { usd: v.usd };
+      // This endpoint is queried for USD price only. Market metadata comes from /coins/markets.
+      if (Number.isFinite(v?.usd)) result[mint] = { usd: v.usd };
     }
   }
   return result;
