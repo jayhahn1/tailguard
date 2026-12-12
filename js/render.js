@@ -408,7 +408,7 @@ function renderObligation(s) {
   }
   const r = obligationCoverage(result, s.obligationUsd);
   if (!r.valid) {
-    return setHtml('obligation-result', '<p class="note">Enter a payment amount above $0 to see coverage.</p>');
+    return setHtml('obligation-result', '<p class="note">Enter a payment amount of at least $0.01 to see coverage.</p>');
   }
 
   const value = formatUSD(r.stressedValueUsd);

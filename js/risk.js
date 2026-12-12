@@ -210,6 +210,7 @@ export function obligationCoverage(stressResult, obligationUsd) {
   const cents = (v) => Math.round(v * scale);
   const cashC = cents(cash7dUsd), unknownC = cents(volumeUnknownUsd);
   const totalC = cents(totalAfter), obligationC = cents(obligationUsd);
+  if (obligationC <= 0) return { valid: false }; // sub-cent obligation: no Infinity/NaN ratio
 
   let outcome;
   if (cashC >= obligationC) outcome = 'covered';

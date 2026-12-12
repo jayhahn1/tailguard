@@ -435,6 +435,20 @@
         assertEqual(r.unknownHoldings[0].mint, 'U1');
         assertEqual(r.constrained.map(h => h.mint).join(), 'K1');
       });
+      await test('Sub-cent obligation is rejected without Infinity/NaN', () => {
+        assertEqual(obligationCoverage(base, 0.001).valid, false);
+        assertEqual(obligationCoverage({ ...base, cash7dUsd: 0 }, 0.004).valid, false);
+      });
+      await test('Unknown holdings are named from real stressPnl output', () => {
+        const result = stressPnl([
+          { symbol: 'UNK', mint: 'U9', valueUsd: 500, tier: 'Large', volume24h: null },
+          { symbol: 'KNOWN', mint: 'K9', valueUsd: 100, tier: 'Large', volume24h: 100000 },
+        ]);
+        const r = obligationCoverage(result, 400);
+        assertEqual(r.outcome, 'unknown-volume');
+        assertEqual(r.unknownHoldings[0].mint, 'U9');
+        assert(r.unknownHoldings[0].volumeUnknownUsd > 0);
+      });
 
       finish();
     }
