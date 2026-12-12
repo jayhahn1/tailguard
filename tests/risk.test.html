@@ -412,6 +412,29 @@
         assert(after.stressedValueUsd < before.stressedValueUsd);
         assert(after.coverageRatio < before.coverageRatio);
       });
+      await test('Sub-cent residue does not contradict the headline', () => {
+        const r = obligationCoverage(
+          { totalAfter: 4260.91, cash7dUsd: 3999.996, volumeUnknownUsd: 0, unsold7dUsd: 260.914, contributions: [] }, 4000);
+        assertEqual(r.outcome, 'covered');
+        assertEqual(r.shortfallUsd, 0);
+        assertEqual(r.surplusUsd, 0);
+      });
+      await test('Broken cash+unknown invariant is rejected', () => {
+        assertEqual(obligationCoverage(
+          { totalAfter: 100, cash7dUsd: 80, volumeUnknownUsd: 50, contributions: [] }, 90).valid, false);
+      });
+      await test('Unknown-volume outcome names the unknown holdings', () => {
+        const contributions = [
+          { symbol: 'UNK', mint: 'U1', unsold7dUsd: 0, cash7dUsd: null, volumeUnknownUsd: 500, stressedValueUsd: 500 },
+          { symbol: 'KNOWN', mint: 'K1', unsold7dUsd: 100, cash7dUsd: 0, volumeUnknownUsd: 0, stressedValueUsd: 100 },
+          null,
+        ];
+        const r = obligationCoverage(
+          { totalAfter: 600, cash7dUsd: 0, volumeUnknownUsd: 500, unsold7dUsd: 100, contributions }, 400);
+        assertEqual(r.outcome, 'unknown-volume');
+        assertEqual(r.unknownHoldings[0].mint, 'U1');
+        assertEqual(r.constrained.map(h => h.mint).join(), 'K1');
+      });
 
       finish();
     }

@@ -192,20 +192,33 @@ export function applyWeights(summaries) {
 }
 
 export function obligationCoverage(stressResult, obligationUsd) {
-  const { totalAfter, cash7dUsd, volumeUnknownUsd, unsold7dUsd, contributions = [] } = stressResult ?? {};
+  const { totalAfter, cash7dUsd, volumeUnknownUsd, unsold7dUsd, contributions } = stressResult ?? {};
   if (!isNum(obligationUsd) || obligationUsd <= 0 ||
-      ![totalAfter, cash7dUsd, volumeUnknownUsd].every(v => isNum(v) && v >= 0)) {
+      ![totalAfter, cash7dUsd, volumeUnknownUsd].every(v => isNum(v) && v >= 0) ||
+      // Invariant from stressPnl: cash + unknown can never exceed stressed value.
+      cash7dUsd + volumeUnknownUsd > totalAfter + Math.max(0.01, totalAfter * 1e-9)) {
     return { valid: false };
   }
+  const unsold = isNum(unsold7dUsd) && unsold7dUsd >= 0
+    ? unsold7dUsd : Math.max(0, totalAfter - cash7dUsd - volumeUnknownUsd);
+  const rows = Array.isArray(contributions) ? contributions : [];
+
+  // Compare in cents so sub-cent float residue cannot produce a headline like
+  // "Estimated shortfall $0.00" at 100.0% coverage. Fall back to raw values
+  // for absurd magnitudes where scaling by 100 could overflow.
+  const scale = Math.max(totalAfter, cash7dUsd, volumeUnknownUsd, obligationUsd) < 1e13 ? 100 : 1;
+  const cents = (v) => Math.round(v * scale);
+  const cashC = cents(cash7dUsd), unknownC = cents(volumeUnknownUsd);
+  const totalC = cents(totalAfter), obligationC = cents(obligationUsd);
 
   let outcome;
-  if (cash7dUsd >= obligationUsd) outcome = 'covered';
-  else if (cash7dUsd + volumeUnknownUsd >= obligationUsd) outcome = 'unknown-volume';
-  else if (totalAfter < obligationUsd) outcome = 'valuation-shortfall';
+  if (cashC >= obligationC) outcome = 'covered';
+  else if (cashC + unknownC >= obligationC) outcome = 'unknown-volume';
+  else if (totalC < obligationC) outcome = 'valuation-shortfall';
   else outcome = 'liquidity-shortfall';
 
-  const constrained = contributions
-    .filter(h => h.unsold7dUsd > 0)
+  const constrained = rows
+    .filter(h => h && isNum(h.unsold7dUsd) && h.unsold7dUsd > 0)
     .sort((a, b) => b.unsold7dUsd - a.unsold7dUsd)
     .slice(0, 3)
     .map(h => ({
@@ -213,12 +226,25 @@ export function obligationCoverage(stressResult, obligationUsd) {
       stressedValueUsd: h.stressedValueUsd, cash7dUsd: h.cash7dUsd,
     }));
 
+  // Holdings whose reported volume is unknown: never counted as cash or as
+  // illiquid, but named so the user knows what to verify when they decide
+  // the outcome.
+  const unknownHoldings = rows
+    .filter(h => h && isNum(h.volumeUnknownUsd) && h.volumeUnknownUsd > 0)
+    .sort((a, b) => b.volumeUnknownUsd - a.volumeUnknownUsd)
+    .slice(0, 3)
+    .map(h => ({
+      symbol: h.symbol, mint: h.mint, volumeUnknownUsd: h.volumeUnknownUsd,
+      stressedValueUsd: h.stressedValueUsd,
+    }));
+
   return {
-    valid: true, obligationUsd, stressedValueUsd: totalAfter, cash7dUsd, volumeUnknownUsd, unsold7dUsd,
-    coverageRatio: cash7dUsd / obligationUsd,
-    shortfallUsd: Math.max(0, obligationUsd - cash7dUsd),
-    surplusUsd: Math.max(0, cash7dUsd - obligationUsd),
-    shortfallEvenWithUnknownUsd: Math.max(0, obligationUsd - cash7dUsd - volumeUnknownUsd),
-    outcome, constrained,
+    valid: true, obligationUsd, stressedValueUsd: totalAfter, cash7dUsd, volumeUnknownUsd,
+    unsold7dUsd: unsold,
+    coverageRatio: cashC / obligationC,
+    shortfallUsd: Math.max(0, obligationC - cashC) / scale,
+    surplusUsd: Math.max(0, cashC - obligationC) / scale,
+    shortfallEvenWithUnknownUsd: Math.max(0, obligationC - cashC - unknownC) / scale,
+    outcome, constrained, unknownHoldings,
   };
 }

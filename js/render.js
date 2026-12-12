@@ -398,8 +398,13 @@ function renderLastUpdated(s) {
 
 function renderObligation(s) {
   const result = s.stress?.result;
-  if (!result?.contributions?.length) {
+  if (!result) {
     return setHtml('obligation-result', '<p class="note">Analyze a wallet to test a hypothetical 7-day payment.</p>');
+  }
+  if (!result.contributions?.length) {
+    const n = s.unpriced?.length ?? 0;
+    return setHtml('obligation-result',
+      `<p class="note">No priced holdings to test${n ? ` (${n} unpriced token(s) excluded)` : ''}.</p>`);
   }
   const r = obligationCoverage(result, s.obligationUsd);
   if (!r.valid) {
@@ -413,27 +418,39 @@ function renderObligation(s) {
   const excluded = s.unpriced?.length ? ` (${s.unpriced.length} unpriced token(s) excluded)` : '';
   const headline = r.shortfallUsd ? `Estimated shortfall ${formatUSD(r.shortfallUsd)}`
     : r.surplusUsd ? `Estimated surplus ${formatUSD(r.surplusUsd)}` : 'Estimated cash covers the payment exactly';
+  const coverageLine = r.coverageRatio > 1
+    ? `Estimated 7-day cash is ${r.coverageRatio.toFixed(2)}× the payment under the current stress assumptions.`
+    : `${formatPct(r.coverageRatio, { signed: false, decimals: 1 })} of the payment could be covered under the current stress assumptions.`;
+  const unknownTail = r.volumeUnknownUsd > 0
+    ? ` Even if all volume-unknown holdings were fully sold, ${gap} would remain uncovered.` : '';
   const conclusions = {
     covered: 'Estimated 7-day cash capacity covers this hypothetical payment under the current stress assumptions.',
     'unknown-volume': `Coverage depends on unknown liquidity: the ${formatUSD(r.shortfallUsd)} shortfall could be closed only if holdings with unknown reported volume (${unknown}) can actually be sold.`,
-    'liquidity-shortfall': `This is a liquidity problem, not a valuation problem: stressed priced holdings are worth ${value} — enough to cover the payment on paper — but estimated 7-day cash capacity is only ${cash}. Even if all volume-unknown holdings were fully sold, ${gap} would remain uncovered.`,
-    'valuation-shortfall': `This is a valuation problem: stressed priced holdings (${value}) are worth less than the payment, before liquidity is even considered. Even if all volume-unknown holdings were fully sold, ${gap} would remain uncovered.`,
+    'liquidity-shortfall': `This is a liquidity problem, not a valuation problem: stressed priced holdings are worth ${value} — enough to cover the payment on paper — but estimated 7-day cash capacity is only ${cash}.${unknownTail}`,
+    'valuation-shortfall': `This is a valuation problem: stressed priced holdings (${value}) are worth less than the payment, before liquidity is even considered.${unknownTail}`,
   };
+  const verifyList = r.outcome === 'unknown-volume' && r.unknownHoldings.length
+    ? `<p>Verify liquidity for: ${r.unknownHoldings
+        .map(h => `${escapeHtml(h.symbol || '?')} (${formatUSD(h.volumeUnknownUsd)} volume unknown)`)
+        .join(', ')}.</p>`
+    : '';
+  const showConstrained = r.outcome !== 'covered' && r.constrained.length;
 
   setHtml('obligation-result', `
     <p><strong class="${r.shortfallUsd ? 'neg' : 'pos'}">${headline}</strong></p>
-    <p>${formatPct(r.coverageRatio, { signed: false, decimals: 1 })} of the payment could be covered under the current stress assumptions.</p>
-    <div class="coverage-bar"><div class="coverage-fill ${r.shortfallUsd ? 'shortfall' : 'covered'}" style="width: ${Math.min(100, r.coverageRatio * 100)}%"></div></div>
+    <p>${coverageLine}</p>
+    <div class="coverage-bar" role="img" aria-label="${formatPct(r.coverageRatio, { signed: false, decimals: 1 })} covered"><div class="coverage-fill ${r.shortfallUsd ? 'shortfall' : 'covered'}" style="width: ${Math.min(100, r.coverageRatio * 100)}%"></div></div>
     <div class="row">
       <span>Stressed priced value ${value}</span>
       <span>Estimated 7-day cash ${cash}</span>
       <span>Volume unknown ${unknown}</span>
     </div>
     <p>${conclusions[r.outcome]}</p>
-    ${r.constrained.length ? `<div class="table-wrap">
+    ${verifyList}
+    ${showConstrained ? `<div class="table-wrap">
       <table>
-        <caption>Largest constrained holdings (still to sell after 7 days)</caption>
-        <thead><tr><th>Holding</th><th class="num">Stressed value</th><th class="num">Cash in 7 days</th><th class="num">Still to sell</th></tr></thead>
+        <caption>Largest constrained holdings (not sellable within 7 days under full-liquidation stress)</caption>
+        <thead><tr><th scope="col">Holding</th><th scope="col" class="num">Stressed value</th><th scope="col" class="num">Cash in 7 days</th><th scope="col" class="num">Still to sell</th></tr></thead>
         <tbody>${r.constrained.map(h => `<tr>
           <td>${escapeHtml(h.symbol || '?')}</td>
           <td class="num">${formatUSD(h.stressedValueUsd)}</td>
@@ -442,5 +459,5 @@ function renderObligation(s) {
         </tr>`).join('')}</tbody>
       </table>
     </div>` : ''}
-    <p class="note">Priced holdings only${excluded}. Hypothetical payment — not a claim this wallet owes anything. Based on CoinGecko reported volume; execution and settlement are not guaranteed.</p>`);
+    <p class="note">Priced holdings only${excluded}. Hypothetical payment — not a claim this wallet owes anything. Based on CoinGecko reported volume (aggregate reported volume, not guaranteed on-chain exit liquidity); execution and settlement are not guaranteed.</p>`);
 }
