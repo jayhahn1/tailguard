@@ -37,6 +37,7 @@ export const state = {
   lastUpdated: null,
   loading: false,
   error: null,
+  obligationUsd: 4000,
   stress: { shocks: { ...DEFAULT_SHOCKS }, result: null },
   exitHoldingMint: null,
   trending: [],
@@ -409,6 +410,11 @@ function bind(sel, fn) {
 }
 
 export async function init() {
+  $('#obligation-input')?.addEventListener('input', (e) => {
+    const amount = Number(e.currentTarget.value);
+    state.obligationUsd = Number.isFinite(amount) && amount > 0 ? amount : null;
+    safeRender();
+  });
   bind('#btn-connect', connectWallet);
   bind('#btn-disconnect', disconnectWallet);
   bind('#btn-verify', verifyOwnership);

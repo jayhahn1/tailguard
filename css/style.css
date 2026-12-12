@@ -140,3 +140,8 @@ footer p { margin: 4px 0; }
   .cards, .sliders { grid-template-columns: 1fr; }
   .row > * { flex: 1 1 100%; }
 }
+
+.coverage-bar { height: 10px; background: var(--border); border-radius: var(--radius); overflow: hidden; margin: 12px 0; }
+.coverage-fill { height: 100%; }
+.coverage-fill.covered { background: var(--green); }
+.coverage-fill.shortfall { background: var(--red); }

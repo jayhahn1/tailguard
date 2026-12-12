@@ -318,6 +318,101 @@
         assertMatch(out, /^DBR2(…|\.\.\.)ctQK$/);
       });
 
+      group('Can this wallet pay? (obligationCoverage)');
+      const { obligationCoverage } = risk;
+      const base = { totalAfter: 100, cash7dUsd: 40, volumeUnknownUsd: 20, unsold7dUsd: 40, contributions: [] };
+      await test('Exact cash coverage', () => {
+        const r = obligationCoverage(base, 40);
+        assertEqual(r.outcome, 'covered');
+        assertEqual(r.shortfallUsd, 0);
+        assertEqual(r.surplusUsd, 0);
+      });
+      await test('Surplus cash', () => {
+        const r = obligationCoverage(base, 30);
+        assertEqual(r.outcome, 'covered');
+        assertEqual(r.surplusUsd, 10);
+      });
+      await test('Liquidity gap even at equal stressed value', () => {
+        const r = obligationCoverage(base, 100);
+        assertEqual(r.outcome, 'liquidity-shortfall');
+        assertEqual(r.shortfallUsd, 60);
+        assertEqual(r.shortfallEvenWithUnknownUsd, 40);
+        assertEqual(r.unsold7dUsd, 40);
+      });
+      await test('Payment exceeds stressed value', () => {
+        assertEqual(obligationCoverage(base, 101).outcome, 'valuation-shortfall');
+      });
+      await test('Unknown volume could close the entire gap', () => {
+        const r = obligationCoverage(base, 60);
+        assertEqual(r.outcome, 'unknown-volume');
+        assertEqual(r.shortfallEvenWithUnknownUsd, 0);
+      });
+      await test('Insufficient unknown volume leaves a liquidity gap', () => {
+        assertEqual(obligationCoverage(base, 61).outcome, 'liquidity-shortfall');
+      });
+      await test('Zero cash with known volume', () => {
+        const r = obligationCoverage({ totalAfter: 100, cash7dUsd: 0, volumeUnknownUsd: 0, unsold7dUsd: 100 }, 50);
+        assertEqual(r.outcome, 'liquidity-shortfall');
+        assertEqual(r.coverageRatio, 0);
+      });
+      await test('All volume unknown leaves coverage uncertain', () => {
+        const result = stressPnl([{ valueUsd: 100, tier: 'Large', volume24h: null }]);
+        assertEqual(obligationCoverage(result, 90).outcome, 'unknown-volume');
+      });
+      await test('Reject invalid amounts without returning numbers', () => {
+        for (const amount of [0, -5, NaN, Infinity, '4000', null]) {
+          assertEqual(JSON.stringify(obligationCoverage(base, amount)), '{"valid":false}');
+        }
+      });
+      await test('Reject missing or invalid stress totals', () => {
+        assertEqual(obligationCoverage(null, 10).valid, false);
+        for (const key of ['totalAfter', 'cash7dUsd', 'volumeUnknownUsd']) {
+          for (const value of [undefined, -1, Infinity, NaN]) {
+            assertEqual(obligationCoverage({ ...base, [key]: value }, 10).valid, false);
+          }
+        }
+      });
+      await test('Coverage ratio can exceed one', () => {
+        assertEqual(obligationCoverage(base, 15).coverageRatio, 40 / 15);
+      });
+      await test('Top three constrained holdings retain mint identity and input order is unchanged', () => {
+        const contributions = [5, 12, 0, 15, 8].map((unsold7dUsd, i) => ({
+          symbol: 'SAME', mint: String(i), unsold7dUsd, cash7dUsd: 8, stressedValueUsd: unsold7dUsd + 8,
+        }));
+        const { constrained } = obligationCoverage({ ...base, contributions }, 70);
+        assertEqual(constrained.map(h => h.mint).join(), '3,1,4');
+        assertEqual(constrained.map(h => h.constrainedUsd).join(), '15,12,8');
+        assertEqual(contributions[0].mint, '0');
+      });
+      const astra = [
+        { symbol: 'SAME', mint: 'A', valueUsd: 1000, tier: 'Long-tail', volume24h: 400 },
+        { symbol: 'SAME', mint: 'B', valueUsd: 1200, tier: 'Small', volume24h: 200 },
+        { symbol: 'C', mint: 'C', valueUsd: 500, tier: 'Large', volume24h: 2000 },
+        { symbol: 'D', mint: 'D', valueUsd: 250, tier: 'Mid', volume24h: null },
+        { symbol: 'E', mint: 'E', valueUsd: 100, tier: 'Unknown', volume24h: 200 },
+        { symbol: 'F', mint: 'F', valueUsd: null, tier: 'Unpriced', volume24h: null },
+      ];
+      await test('Astra excludes unpriced holdings and leaves $570 uncovered even with unknown volume', () => {
+        const r = obligationCoverage(stressPnl(astra, DEFAULT_SHOCKS), 1500);
+        assertEqual(r.stressedValueUsd, 1870);
+        assertEqual(r.cash7dUsd, 730);
+        assertEqual(r.volumeUnknownUsd, 200);
+        assertEqual(r.outcome, 'liquidity-shortfall');
+        assertEqual(r.coverageRatio, 730 / 1500);
+        assertEqual(r.shortfallUsd, 770);
+        assertEqual(r.shortfallEvenWithUnknownUsd, 570);
+        const priced = stressPnl(astra.filter(h => h.valueUsd !== null));
+        assertEqual(JSON.stringify(r), JSON.stringify(obligationCoverage(priced, 1500)));
+      });
+      await test('Changing the Large shock changes value and payment coverage', () => {
+        const before = obligationCoverage(stressPnl(astra), 700);
+        const after = obligationCoverage(stressPnl(astra, { ...DEFAULT_SHOCKS, Large: -0.8 }), 700);
+        assertEqual(before.outcome, 'covered');
+        assertEqual(after.outcome, 'liquidity-shortfall');
+        assert(after.stressedValueUsd < before.stressedValueUsd);
+        assert(after.coverageRatio < before.coverageRatio);
+      });
+
       finish();
     }
 

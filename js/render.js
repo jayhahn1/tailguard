@@ -1,7 +1,7 @@
 import {
   formatUSD, formatPct, formatNum, formatCompact, formatDays, truncateAddr, timeAgo,
 } from './format.js';
-import { daysToExit, THRESHOLDS } from './risk.js';
+import { daysToExit, obligationCoverage, THRESHOLDS } from './risk.js';
 
 const BADGE_TEXT = { green: 'Safe', amber: 'Caution', red: 'Risky', unknown: 'Unknown' };
 const BADGE_LABEL = { concentration: 'Concentration', liquidity: 'Liquidity', drawdown: 'Drawdown' };
@@ -92,7 +92,7 @@ export function renderAll(state = {}) {
 
   const sections = [
     renderCgStatus, renderSummary, renderHoldings, renderExitScenario, renderUnpriced, renderRiskSummary,
-    renderStress, renderTrending, renderGlobal, renderDecisionLog, renderLastUpdated,
+    renderStress, renderObligation, renderTrending, renderGlobal, renderDecisionLog, renderLastUpdated,
   ];
   for (const fn of sections) {
     try { fn(s); } catch (e) { console.warn(`[render] ${fn.name} failed`, e); }
@@ -394,4 +394,53 @@ function renderLastUpdated(s) {
   if (!s.lastUpdated) { el.textContent = ''; return; }
   el.textContent = `Last updated: ${timeAgo(s.lastUpdated)}`;
   try { el.title = new Date(s.lastUpdated).toLocaleString(); } catch { /* noop */ }
+}
+
+function renderObligation(s) {
+  const result = s.stress?.result;
+  if (!result?.contributions?.length) {
+    return setHtml('obligation-result', '<p class="note">Analyze a wallet to test a hypothetical 7-day payment.</p>');
+  }
+  const r = obligationCoverage(result, s.obligationUsd);
+  if (!r.valid) {
+    return setHtml('obligation-result', '<p class="note">Enter a payment amount above $0 to see coverage.</p>');
+  }
+
+  const value = formatUSD(r.stressedValueUsd);
+  const cash = formatUSD(r.cash7dUsd);
+  const unknown = formatUSD(r.volumeUnknownUsd);
+  const gap = formatUSD(r.shortfallEvenWithUnknownUsd);
+  const excluded = s.unpriced?.length ? ` (${s.unpriced.length} unpriced token(s) excluded)` : '';
+  const headline = r.shortfallUsd ? `Estimated shortfall ${formatUSD(r.shortfallUsd)}`
+    : r.surplusUsd ? `Estimated surplus ${formatUSD(r.surplusUsd)}` : 'Estimated cash covers the payment exactly';
+  const conclusions = {
+    covered: 'Estimated 7-day cash capacity covers this hypothetical payment under the current stress assumptions.',
+    'unknown-volume': `Coverage depends on unknown liquidity: the ${formatUSD(r.shortfallUsd)} shortfall could be closed only if holdings with unknown reported volume (${unknown}) can actually be sold.`,
+    'liquidity-shortfall': `This is a liquidity problem, not a valuation problem: stressed priced holdings are worth ${value} — enough to cover the payment on paper — but estimated 7-day cash capacity is only ${cash}. Even if all volume-unknown holdings were fully sold, ${gap} would remain uncovered.`,
+    'valuation-shortfall': `This is a valuation problem: stressed priced holdings (${value}) are worth less than the payment, before liquidity is even considered. Even if all volume-unknown holdings were fully sold, ${gap} would remain uncovered.`,
+  };
+
+  setHtml('obligation-result', `
+    <p><strong class="${r.shortfallUsd ? 'neg' : 'pos'}">${headline}</strong></p>
+    <p>${formatPct(r.coverageRatio, { signed: false, decimals: 1 })} of the payment could be covered under the current stress assumptions.</p>
+    <div class="coverage-bar"><div class="coverage-fill ${r.shortfallUsd ? 'shortfall' : 'covered'}" style="width: ${Math.min(100, r.coverageRatio * 100)}%"></div></div>
+    <div class="row">
+      <span>Stressed priced value ${value}</span>
+      <span>Estimated 7-day cash ${cash}</span>
+      <span>Volume unknown ${unknown}</span>
+    </div>
+    <p>${conclusions[r.outcome]}</p>
+    ${r.constrained.length ? `<div class="table-wrap">
+      <table>
+        <caption>Largest constrained holdings (still to sell after 7 days)</caption>
+        <thead><tr><th>Holding</th><th class="num">Stressed value</th><th class="num">Cash in 7 days</th><th class="num">Still to sell</th></tr></thead>
+        <tbody>${r.constrained.map(h => `<tr>
+          <td>${escapeHtml(h.symbol || '?')}</td>
+          <td class="num">${formatUSD(h.stressedValueUsd)}</td>
+          <td class="num">${formatUSD(h.cash7dUsd)}</td>
+          <td class="num">${formatUSD(h.constrainedUsd)}</td>
+        </tr>`).join('')}</tbody>
+      </table>
+    </div>` : ''}
+    <p class="note">Priced holdings only${excluded}. Hypothetical payment — not a claim this wallet owes anything. Based on CoinGecko reported volume; execution and settlement are not guaranteed.</p>`);
 }

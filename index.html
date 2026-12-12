@@ -100,6 +100,13 @@
         <label>Long-tail <input type="range" min="-90" max="0" value="-60" step="1" data-shock="Long-tail"></label>
       </div>
       <div id="stress-result"></div>
+      <h3>Can this wallet pay?</h3>
+      <p class="note">Test a hypothetical payment due in seven days against the stressed cash estimate above.</p>
+      <div class="row">
+        <label for="obligation-input">Hypothetical payment due in 7 days (USD)</label>
+        <input id="obligation-input" type="number" min="0" step="any" value="4000" inputmode="decimal">
+      </div>
+      <div id="obligation-result" aria-live="polite"></div>
     </section>
 
     <section class="card">

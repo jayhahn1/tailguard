@@ -190,3 +190,35 @@ export function applyWeights(summaries) {
     };
   });
 }
+
+export function obligationCoverage(stressResult, obligationUsd) {
+  const { totalAfter, cash7dUsd, volumeUnknownUsd, unsold7dUsd, contributions = [] } = stressResult ?? {};
+  if (!isNum(obligationUsd) || obligationUsd <= 0 ||
+      ![totalAfter, cash7dUsd, volumeUnknownUsd].every(v => isNum(v) && v >= 0)) {
+    return { valid: false };
+  }
+
+  let outcome;
+  if (cash7dUsd >= obligationUsd) outcome = 'covered';
+  else if (cash7dUsd + volumeUnknownUsd >= obligationUsd) outcome = 'unknown-volume';
+  else if (totalAfter < obligationUsd) outcome = 'valuation-shortfall';
+  else outcome = 'liquidity-shortfall';
+
+  const constrained = contributions
+    .filter(h => h.unsold7dUsd > 0)
+    .sort((a, b) => b.unsold7dUsd - a.unsold7dUsd)
+    .slice(0, 3)
+    .map(h => ({
+      symbol: h.symbol, mint: h.mint, constrainedUsd: h.unsold7dUsd,
+      stressedValueUsd: h.stressedValueUsd, cash7dUsd: h.cash7dUsd,
+    }));
+
+  return {
+    valid: true, obligationUsd, stressedValueUsd: totalAfter, cash7dUsd, volumeUnknownUsd, unsold7dUsd,
+    coverageRatio: cash7dUsd / obligationUsd,
+    shortfallUsd: Math.max(0, obligationUsd - cash7dUsd),
+    surplusUsd: Math.max(0, cash7dUsd - obligationUsd),
+    shortfallEvenWithUnknownUsd: Math.max(0, obligationUsd - cash7dUsd - volumeUnknownUsd),
+    outcome, constrained,
+  };
+}
