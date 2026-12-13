@@ -5,6 +5,14 @@ Paste a Solana wallet address to see which holdings drive its losses in a simula
 - **Hackathon:** Long Tail Hackathon (Superteam × CoinGecko)
 - **Track:** Trading & Financial Markets
 
+
+## Screenshots
+
+![Overview](docs/screenshots/01-overview.png)
+![Days-to-Exit](docs/screenshots/02-days-to-exit.png)
+![Stress test and Can this wallet pay?](docs/screenshots/03-stress-attribution.png)
+![Risk summary](docs/screenshots/04-risk-summary.png)
+
 ---
 
 ## How CoinGecko API is used
@@ -111,7 +119,7 @@ MIT — see [LICENSE](LICENSE).
 ---
 
 ## Current Status / Dashboard
-> Updated: 2026-12-12 (features + code review rounds 1-2; pushed to GitHub main 2026-12-12)
+> Updated: 2026-12-14 ~07:24 KST (daily check: 4 README screenshots + 119s English-narrated demo video completed locally 2026-12-14, SUPERTEAM-SUBMISSION.md updated — only [FILL] left is the X handle; push, video upload, and Superteam submission pending Jay approval; latest GitHub commit still `598f1d2`)
 
 | Item | State |
 | --- | --- |
@@ -122,12 +130,13 @@ MIT — see [LICENSE](LICENSE).
 | Stress totals | **Fixed this session** — headline + attribution now derive from the same full priced set (was: headline all-priced vs renderer top-20) |
 | New features | Stress loss attribution (top 3 + Other row); Days-to-Exit volume shock (current vs 50% volume); **7-day stressed cash-raising estimate** (2026-12-12, Astra re-evaluation: price shock + halved volume, cash / still-to-sell / volume-unknown reconciling to after-shock value, zero extra API calls); **Can this wallet pay?** (2026-12-12: hypothetical 7-day payment vs stressed cash capacity — coverage %, shortfall, valuation-vs-liquidity-vs-unknown-volume conclusion, zero extra API calls) |
 | Number fixes (this session) | Days-to-Exit 10% assumption now stated in UI + README; missing volume shows Unavailable (no red flag); ownership verification fixed (signer must match analyzed address + signature checked); stale results cleared on new analysis/failure; partial CoinGecko batches preserved |
-| Tests | `node --check` 8/8 JS files pass; HTML suite **36 passed / 0 failed** (22 existing + 14 obligation-coverage tests) (run headlessly in Node with a DOM stub, real modules; `formatPct` test fixed to expect signed `+12.34%`, unsigned variant also asserted) |
-| GitHub Pages | Live at https://jayhahn1.github.io/tailguard/ — new version pushed 2026-12-12 |
+| Tests | `node --check` 8/8 JS files pass; HTML suite **41/41 passed** (after Claude ping-pong rounds 1–2, commits `4139212`/`4fd2572`/`598f1d2`; run headlessly in Node with a DOM stub, real modules) |
+| GitHub Pages | Live at https://jayhahn1.github.io/tailguard/ — verified 2026-12-12 ~14:18 KST with commit `598f1d2` reflected (HANDOFF 03) |
 
 **Done:** app, E2E verification, public repo, GitHub Pages, English UI fix, stress fix, Codex feature + review ping-pong (round 2: all 7 fixes verified, no Critical/High remaining).
 **Blocked:** none known.
 **Open items:** live jsdom E2E vs real Solana RPC/CoinGecko not re-run after these changes (network blocked in this environment); browser/wallet-extension behavior unverified; browser rendering / wallet-extension behavior still unverified in a live browser.
-**Next (agent):** README screenshots (2–4), demo video (< 3 min), Superteam Earn submission prep.
-**Next (Jay):** CoinGecko Analyst API key form — deadline **2026-12-13 08:59 KST**, needs Jay's own name/email, not submitted (optional; app works without a key).
+**Done 2026-12-14:** 4 screenshots (`docs/screenshots/01–04`) embedded above; demo video `docs/tailguard-demo.mp4` (119s, English narration); `SUPERTEAM-SUBMISSION.md` updated (only [FILL]: X handle).
+**Next (agent):** on Jay's approval, push, upload the video publicly, paste its URL into `SUPERTEAM-SUBMISSION.md`.
+**Next (Jay):** approve push + video upload; Superteam Earn submission (own login) by **2026-12-16 08:59 KST**. (Optional CoinGecko Analyst form deadline 2026-12-13 08:59 KST has passed; outcome unverified as of 2026-12-14.)
 **Reviews:** `~/workspace/crypto/reviews/tailguard-features-round1.md`, `tailguard-features-round2.md`, `tailguard-codex-round1.md`, `tailguard-codex-round2.md`, `tailguard-master-prompt.md`
